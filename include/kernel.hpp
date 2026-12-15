@@ -27,6 +27,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -54,6 +56,36 @@ struct SystemSnapshot {
     std::vector<int> readyQueue;          ///< Cola de LISTOS (PIDs, en orden).
     std::vector<GanttSegment> gantt;      ///< Historial de ejecución.
     SystemStats stats;                    ///< Métricas globales.
+    ReplacementKind replacement = kDefaultReplacement;  ///< Algoritmo de reemplazo de páginas activo.
+    FrameTable frames{};                  ///< Mapa de la RAM: qué página de qué proceso hay en cada marco.
+    MemoryStats memoryStats;              ///< Referencias, aciertos, fallos y reemplazos acumulados.
+};
+
+/**
+ * @brief Copia del estado de la memoria principal (comandos `mem` y `pagefaults`).
+ *
+ * Trae el historial de referencias, que puede ser largo; por eso va aparte de
+ * SystemSnapshot, que la ventana gráfica pide en cada cuadro.
+ */
+struct MemorySnapshot {
+    ReplacementKind replacement = kDefaultReplacement;  ///< Algoritmo de reemplazo activo.
+    FrameTable frames{};                 ///< Los 8 marcos de la RAM.
+    MemoryStats stats;                   ///< Contadores globales.
+    std::vector<MemoryEvent> events;     ///< Referencias más recientes, en orden cronológico.
+    long omittedEvents = 0;              ///< Referencias anteriores que no vienen en `events`.
+    std::map<int, std::string> names;    ///< PID → nombre del proceso (para mostrar el historial).
+};
+
+/**
+ * @brief Todo lo que la MMU sabe de un proceso, junto a su PCB (comando `pagetable`).
+ *
+ * El PCB y la entrada de la MMU son estructuras separadas que solo comparten
+ * el PID; aquí viajan juntas únicamente para mostrarlas.
+ */
+struct ProcessMemoryView {
+    PCB pcb;                      ///< Copia del PCB: nombre, estado y avance de la ráfaga.
+    ProcessMemory memory;         ///< Copia de la entrada de la MMU: tabla de páginas y referencias.
+    ReplacementKind replacement;  ///< Algoritmo activo: decide qué marca de tiempo interesa mostrar.
 };
 
 class Kernel {
@@ -93,6 +125,8 @@ public:
     void setAging(int ticks);
     /// Cambia la duración real de cada tick (la CLI valida el rango 50-5000 ms).
     void setSpeed(int msPerTick);
+    /// Cambia el algoritmo de reemplazo de páginas en caliente (comando `set_repl`).
+    void setReplacement(ReplacementKind kind);
     /**
      * @brief Fija la semilla de las secuencias de referencias de los próximos procesos.
      *
@@ -115,6 +149,13 @@ public:
     bool findProcess(int pid, PCB& out) const;
     /// Copia consistente de todo el estado (para ps, gantt, stats).
     SystemSnapshot snapshot() const;
+    /**
+     * @brief Copia consistente de la memoria: marcos, contadores e historial de referencias.
+     * @param maxEvents Cuántas referencias traer como mucho, contando desde la más reciente.
+     */
+    MemorySnapshot memorySnapshot(std::size_t maxEvents = kEventLogCapacity) const;
+    /// Copia del PCB y de la entrada en la MMU del proceso `pid`; vacío si no existe.
+    std::optional<ProcessMemoryView> processMemory(int pid) const;
 
     // ==================== API usada por el Hilo Motor ====================
 
