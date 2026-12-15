@@ -65,7 +65,7 @@ jobs:
       - name: Pruebas unitarias con la interfaz compilada
         run: ctest --test-dir build-gui --output-on-failure
 
-      - name: Ventana real en una pantalla virtual (captura incluida)
+      - name: Ventana real en una pantalla virtual (capturas de planificación y de memoria)
         run: |
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1400x900x24" \
             tests/gui/prueba_ventana.sh build-gui/simulador
@@ -79,7 +79,7 @@ jobs:
           grep -Fq "[OK]: Proceso 'P1' creado con PID 1" <<<"$salida"
           grep -Fq "[OK]: Hilos detenidos y memoria liberada (1 PCB). Hasta luego." <<<"$salida"
 
-      - name: Guardar la captura de la interfaz
+      - name: Guardar las capturas de la interfaz
         if: always()
         uses: actions/upload-artifact@v4
         with:
