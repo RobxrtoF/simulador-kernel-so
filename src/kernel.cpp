@@ -95,6 +95,11 @@ void Kernel::setSpeed(int msPerTick) {
     msPerTick_ = std::max(1, msPerTick);
 }
 
+void Kernel::seedReferences(std::uint32_t seed) {
+    MutexGuard lock(mutex_);
+    sim_.seedReferences(seed);
+}
+
 bool Kernel::start() {
     MutexGuard lock(mutex_);
     if (running_) return false;

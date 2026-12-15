@@ -93,6 +93,13 @@ public:
     void setAging(int ticks);
     /// Cambia la duración real de cada tick (la CLI valida el rango 50-5000 ms).
     void setSpeed(int msPerTick);
+    /**
+     * @brief Fija la semilla de las secuencias de referencias de los próximos procesos.
+     *
+     * Por defecto la semilla es aleatoria. Con una semilla fija (variable de
+     * entorno SIM_SEED) dos corridas generan las mismas secuencias.
+     */
+    void seedReferences(std::uint32_t seed);
     /// Inicia o reanuda el reloj de CPU. false si ya estaba en ejecución.
     bool start();
     /// Pausa el reloj de CPU. false si ya estaba en pausa.
