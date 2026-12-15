@@ -1,0 +1,50 @@
+// Estructuras de la MMU y su vínculo con el PCB por PID (Escenario 1, pausa en el Tick 3).
+// Regenerar con: docs/generar_documentos.sh
+digraph memoria {
+  graph [rankdir=LR, fontname="DejaVu Sans", fontsize=11, nodesep=0.5, ranksep=1.25, bgcolor="white", pad=0.25];
+  node  [fontname="DejaVu Sans", fontsize=10, shape=plain];
+  edge  [fontname="DejaVu Sans", fontsize=9, color="#5B6770", fontcolor="#33393E", arrowsize=0.7];
+
+  pcb [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="5" color="#3C8D40">
+      <tr><td bgcolor="#EAF5EA" colspan="3"><b>ProcessTable</b><br/>PCB: no cambia en la Fase II</td></tr>
+      <tr><td bgcolor="#F4F6F8">pid</td><td bgcolor="#F4F6F8">name</td><td bgcolor="#F4F6F8">state · burstRemaining</td></tr>
+      <tr><td><b>1</b></td><td>Proc_A</td><td port="p1">READY · 3</td></tr>
+      <tr><td><b>2</b></td><td>Proc_B</td><td port="p2">RUNNING · 2</td></tr>
+    </table>>];
+
+  m1 [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="5" color="#2F6EA5">
+      <tr><td bgcolor="#E3F0FB" colspan="4" port="k"><b>processes_[1]</b> : ProcessMemory<br/>sizeKb = 32 · references = [2, 0, 1, 3, 0]</td></tr>
+      <tr><td bgcolor="#F4F6F8">página</td><td bgcolor="#F4F6F8">present</td><td bgcolor="#F4F6F8">loadTick · lastUseTick</td><td bgcolor="#F4F6F8">frame</td></tr>
+      <tr><td>0</td><td>1</td><td>2 · 2</td><td port="f0"><b>1</b></td></tr>
+      <tr><td>1</td><td>0</td><td>—</td><td>—</td></tr>
+      <tr><td>2</td><td>1</td><td>1 · 1</td><td port="f2"><b>0</b></td></tr>
+      <tr><td>3</td><td>0</td><td>—</td><td>—</td></tr>
+    </table>>];
+
+  m2 [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="5" color="#2F6EA5">
+      <tr><td bgcolor="#E3F0FB" colspan="4" port="k"><b>processes_[2]</b> : ProcessMemory<br/>sizeKb = 16 · references = [0, 0, 1]</td></tr>
+      <tr><td bgcolor="#F4F6F8">página</td><td bgcolor="#F4F6F8">present</td><td bgcolor="#F4F6F8">loadTick · lastUseTick</td><td bgcolor="#F4F6F8">frame</td></tr>
+      <tr><td>0</td><td>1</td><td>3 · 3</td><td port="f0"><b>2</b></td></tr>
+      <tr><td>1</td><td>0</td><td>—</td><td>—</td></tr>
+    </table>>];
+
+  ram [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="5" color="#C27A1B">
+      <tr><td bgcolor="#FDF0E1" colspan="3"><b>frames_</b> : std::array&lt;Frame, 8&gt;<br/>memoria principal (64 KB)</td></tr>
+      <tr><td bgcolor="#F4F6F8">marco</td><td bgcolor="#F4F6F8">pid</td><td bgcolor="#F4F6F8">page</td></tr>
+      <tr><td port="r0"><b>0</b></td><td>1</td><td>2</td></tr>
+      <tr><td port="r1"><b>1</b></td><td>1</td><td>0</td></tr>
+      <tr><td port="r2"><b>2</b></td><td>2</td><td>0</td></tr>
+      <tr><td><b>3</b></td><td colspan="2"><font color="#7A858C">FREE (pid = 0)</font></td></tr>
+      <tr><td><b>4 … 7</b></td><td colspan="2"><font color="#7A858C">FREE</font></td></tr>
+    </table>>];
+
+  pcb:p1:e -> m1:k:w [label="  mismo PID\n  (clave del mapa)", color="#3C8D40", fontcolor="#3C8D40"];
+  pcb:p2:e -> m2:k:w [color="#3C8D40"];
+  m1:f0:e -> ram:r1:w [color="#2F6EA5"];
+  m1:f2:e -> ram:r0:w [color="#2F6EA5"];
+  m2:f0:e -> ram:r2:w [label="  frame", color="#2F6EA5", fontcolor="#2F6EA5"];
+}
