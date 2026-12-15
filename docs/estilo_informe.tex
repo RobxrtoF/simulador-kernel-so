@@ -1,13 +1,15 @@
 % Estilo del informe técnico (pandoc + xelatex). Lo usa docs/generar_documentos.sh.
 \usepackage{float}
-\floatplacement{figure}{htbp}
+% Las figuras van exactamente donde se citan: con tantas capturas y tablas largas,
+% dejarlas flotar las aleja de su texto.
+\floatplacement{figure}{H}
 \usepackage{caption}
 \captionsetup{font=small,labelfont=bf,skip=4pt}
 \AtBeginDocument{\renewcommand{\tablename}{Tabla}}
 \usepackage{fancyhdr}
 \pagestyle{fancy}
 \fancyhf{}
-\fancyhead[L]{\small Simulador de Kernel — Informe Técnico (Fase I)}
+\fancyhead[L]{\small Simulador de Kernel — Informe Técnico (Fases I y II)}
 \fancyhead[R]{\small UCAB · Sistemas Operativos}
 \fancyfoot[C]{\small \thepage}
 \renewcommand{\headrulewidth}{0.4pt}
