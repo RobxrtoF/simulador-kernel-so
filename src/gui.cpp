@@ -5,12 +5,17 @@
  * Organización del archivo:
  *   1. Tema (colores) y utilidades de dibujo.
  *   2. Fuentes: Inter (assets/fonts), cargada al tamaño exacto de pantalla.
- *   3. GuiApp: un método por panel (cabecera, controles, indicadores, tabla
- *      de procesos, CPU, colas y diagrama de Gantt).
+ *   3. GuiApp: un método por panel. Dos vistas que se alternan con las
+ *      pestañas de la cabecera o con la tecla M:
+ *        - Planificación: indicadores, tabla de procesos, CPU, colas y Gantt.
+ *        - Memoria (Fase II): los 8 marcos de RAM coloreados por proceso, la
+ *          tabla de páginas del proceso en CPU y las referencias en vivo
+ *          (aciertos, fallos y reemplazos con su víctima).
  *   4. runGui(): crea la ventana y ejecuta el bucle de dibujo.
  *
- * La ventana nunca toca el estado del simulador: en cada cuadro pide una copia
- * con Kernel::snapshot() y dibuja esa copia. Los botones llaman a los mismos
+ * La ventana nunca toca el estado del simulador: en cada cuadro pide copias
+ * con Kernel::snapshot() (y, en la vista de memoria, memorySnapshot() y
+ * processMemory()) y dibuja esas copias. Los botones llaman a los mismos
  * métodos del Kernel que usa la CLI, así que todo pasa por el mutex.
  * Los cálculos que no son dibujo están en gui_model.cpp (con pruebas).
  */
@@ -27,6 +32,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -308,6 +314,10 @@ public:
         if (const char* path = std::getenv("SIM_GUI_SCREENSHOT")) screenshotPath_ = path;
         if (const char* delay = std::getenv("SIM_GUI_SCREENSHOT_DELAY")) screenshotDelay_ = std::atof(delay);
         if (const char* close = std::getenv("SIM_GUI_AUTOCLOSE")) autoClose_ = std::string(close) == "1";
+        // SIM_GUI_VIEW=memoria abre directamente la vista de memoria (capturas y pruebas).
+        if (const char* view = std::getenv("SIM_GUI_VIEW")) {
+            if (std::string(view) == "memoria") view_ = View::Memory;
+        }
         snap_ = kernel_.snapshot();
         visualClock_ = static_cast<double>(snap_.clock);  // al abrir no se anima el historial previo
     }
@@ -333,6 +343,7 @@ public:
         }
         shownCpuUsage_ = gui::smoothTowards(shownCpuUsage_, snap_.stats.cpuUsage(), dt_);
         handleKeyboard();
+        if (view_ == View::Memory) refreshMemory();
 
         BeginDrawing();
         ClearBackground(kBg);
@@ -499,6 +510,28 @@ private:
         if (IsKeyPressed(KEY_LEFT)) ganttPan_ += 2.0;
         if (IsKeyPressed(KEY_RIGHT)) ganttPan_ = std::max(0.0, ganttPan_ - 2.0);
         if (IsKeyPressed(KEY_END)) ganttPan_ = 0.0;
+        if (IsKeyPressed(KEY_M)) view_ = view_ == View::Memory ? View::Scheduling : View::Memory;
+        if (IsKeyPressed(KEY_F)) kernel_.setReplacement(ReplacementKind::FIFO);
+        if (IsKeyPressed(KEY_L)) kernel_.setReplacement(ReplacementKind::LRU);
+    }
+
+    /**
+     * Datos de la vista de memoria, copiados bajo el mutex del Kernel: el mapa
+     * de marcos con sus marcas de tiempo, las últimas referencias y la tabla de
+     * páginas del proceso que se está mirando.
+     */
+    void refreshMemory() {
+        mem_ = kernel_.memorySnapshot(kFeedEvents);
+        focusPid_ = memoryFocusPid();
+        focus_ = focusPid_ == kNoPid ? std::nullopt : kernel_.processMemory(focusPid_);
+    }
+
+    /// Proceso cuya tabla de páginas se muestra: el fijado con un clic o, si no, el que usa la CPU.
+    int memoryFocusPid() const {
+        if (pinnedPid_ != kNoPid && findProcess(pinnedPid_) != nullptr) return pinnedPid_;
+        if (snap_.runningPid != kNoPid) return snap_.runningPid;
+        if (!mem_.events.empty()) return mem_.events.back().pid;  // el último que referenció memoria
+        return snap_.processes.empty() ? kNoPid : snap_.processes.front().pid;
     }
 
     void toggleEngine() {
@@ -531,10 +564,24 @@ private:
         float y = 64.0f;
         drawToolbar({pad, y, inner, 56.0f});
         y += 56.0f + gap;
+        const float footerHeight = 30.0f;
+
+        if (view_ == View::Memory) {
+            drawMemoryIndicators({pad, y, inner, 88.0f}, gap);
+            y += 88.0f + gap;
+            const float mainHeight = std::max(360.0f, height - y - gap - footerHeight);
+            const float leftWidth = std::floor((inner - gap) * 0.60f);
+            const float framesHeight = std::clamp(std::floor(mainHeight * 0.52f), 236.0f, 330.0f);
+            drawFrames({pad, y, leftWidth, framesHeight});
+            drawPageTable({pad, y + framesHeight + gap, leftWidth, mainHeight - framesHeight - gap});
+            drawMemoryEvents({pad + leftWidth + gap, y, inner - gap - leftWidth, mainHeight});
+            drawFooter(pad, y + mainHeight + 9.0f, inner);
+            return;
+        }
+
         drawIndicators({pad, y, inner, 88.0f}, gap);
         y += 88.0f + gap;
 
-        const float footerHeight = 30.0f;
         const float ganttHeight = 196.0f;
         const float mainHeight = std::max(220.0f, height - y - gap - ganttHeight - footerHeight);
         const float leftWidth = std::floor((inner - gap) * 0.64f);
@@ -559,7 +606,13 @@ private:
         roundRect({logo.x + 15.0f, logo.y + 23.0f, 13.0f, 4.0f}, 2.0f, withAlpha(WHITE, 0.7f));
 
         text("Simulador de Kernel", 68.0f, 10.0f, 19, kText, Weight::SemiBold);
-        text("Shell & Scheduling Engine  ·  Sistemas Operativos, Fase I", 68.0f, 35.0f, 13, kMuted);
+        text("Shell, Scheduling Engine & MMU  ·  Sistemas Operativos, Fase II", 68.0f, 35.0f, 13, kMuted);
+
+        // Pestañas: las dos vistas de la ventana (también con la tecla M).
+        const Rectangle tabs{kTabsLeft, 13.0f, kTabsWidth, 34.0f};
+        const int tab = segmented(tabs, "Planificación", "Memoria", view_ == View::Memory ? 1 : 0);
+        if (tab == 0) view_ = View::Scheduling;
+        if (tab == 1) view_ = View::Memory;
 
         float right = width - 20.0f;
         const float centerY = 30.0f;
@@ -571,7 +624,7 @@ private:
             right = pillRight(right, centerY, "Motor en pausa", kAmber, true, false);
         }
         right = pillRight(right - 8.0f, centerY, "t = " + std::to_string(snap_.clock), kText, false, false);
-        const float available = right - 8.0f - 480.0f;  // no encimar el título
+        const float available = right - 8.0f - (kTabsLeft + kTabsWidth + 12.0f);  // no encimar las pestañas
         if (available > 80.0f) {
             pillRight(right - 8.0f, centerY, fit(snap_.policy, available - 30.0f, 13, Weight::SemiBold), kMuted, false,
                       false);
@@ -1169,11 +1222,406 @@ private:
         }
     }
 
+    // ============================================================ vista de memoria
+
+    Color eventColor(gui::MemoryEventKind kind) const {
+        switch (kind) {
+            case gui::MemoryEventKind::Hit:         return kGreen;
+            case gui::MemoryEventKind::Fault:       return kAccent;
+            case gui::MemoryEventKind::Replacement: return kRed;
+        }
+        return kMuted;
+    }
+
+    /// Etiqueta de color (HIT, FAULT, REEMPLAZO...) alineada a la derecha. Devuelve su borde izquierdo.
+    float tagRight(float right, float y, const std::string& label, Color color) {
+        const float width = textWidth(label, 11, Weight::SemiBold) + 16.0f;
+        roundRect({right - width, y, width, 20.0f}, 10.0f, withAlpha(color, 0.18f));
+        text(label, right - width + 8.0f, y + 4.0f, 11, color, Weight::SemiBold);
+        return right - width;
+    }
+
+    std::string processName(int pid) const {
+        const PCB* pcb = findProcess(pid);
+        return pcb != nullptr ? pcb->name : "PID " + std::to_string(pid);
+    }
+
+    /// Indicadores de la vista de memoria: ocupación, contadores y selector del algoritmo.
+    void drawMemoryIndicators(Rectangle rect, float gap) {
+        const int count = 6;
+        const float cardWidth = (rect.width - gap * static_cast<float>(count - 1)) / static_cast<float>(count);
+        auto card = [&](int index) {
+            return Rectangle{rect.x + static_cast<float>(index) * (cardWidth + gap), rect.y, cardWidth, rect.height};
+        };
+        const MemoryStats& stats = snap_.memoryStats;
+        const int used = static_cast<int>(std::count_if(snap_.frames.begin(), snap_.frames.end(),
+                                                        [](const Frame& frame) { return !frame.isFree(); }));
+
+        const Rectangle usedCard = card(0);
+        indicator(usedCard, "Marcos ocupados", std::to_string(used), "de " + std::to_string(kFrameCount), "");
+        progressBar({usedCard.x + 16.0f, usedCard.y + 68.0f, usedCard.width - 32.0f, 6.0f},
+                    static_cast<double>(used) / kFrameCount, used == kFrameCount ? kAmber : kAccent);
+
+        indicator(card(1), "Referencias a memoria", std::to_string(stats.references), "",
+                  "una por cada tick de CPU");
+        const bool any = stats.references > 0;
+        indicator(card(2), "Page hits", std::to_string(stats.hits), any ? gui::formatPercent(stats.hitRate()) : "",
+                  "la página ya estaba en RAM");
+        indicator(card(3), "Page faults", std::to_string(stats.faults),
+                  any ? gui::formatPercent(stats.faultRate()) : "", "hubo que cargar la página");
+        indicator(card(4), "Reemplazos", std::to_string(stats.replacements), "",
+                  "fallos con página expulsada");
+
+        // Selector del algoritmo de reemplazo: equivale a set_repl.
+        const Rectangle policyCard = card(5);
+        panel(policyCard);
+        text(fit("Algoritmo de reemplazo", policyCard.width - 32.0f, 12), policyCard.x + 16.0f, policyCard.y + 12.0f,
+             12, kMuted);
+        const bool fifo = snap_.replacement == ReplacementKind::FIFO;
+        const int chosen = segmented({policyCard.x + 14.0f, policyCard.y + 31.0f, policyCard.width - 28.0f, 30.0f},
+                                     "FIFO", "LRU", fifo ? 0 : 1);
+        if (chosen == 0) kernel_.setReplacement(ReplacementKind::FIFO);
+        if (chosen == 1) kernel_.setReplacement(ReplacementKind::LRU);
+        text(fit(fifo ? "sale la página más antigua" : "sale la de uso más antiguo", policyCard.width - 32.0f, 12),
+             policyCard.x + 16.0f, policyCard.y + 66.0f, 12, kFaint);
+    }
+
+    /// Mapa de la RAM: los 8 marcos, coloreados según el proceso dueño de la página.
+    void drawFrames(Rectangle rect) {
+        panel(rect);
+        text("Memoria principal", rect.x + 16.0f, rect.y + 14.0f, 15, kText, Weight::SemiBold);
+        const int used = static_cast<int>(std::count_if(mem_.frames.begin(), mem_.frames.end(),
+                                                        [](const Frame& frame) { return !frame.isFree(); }));
+        badge(rect.x + 16.0f + textWidth("Memoria principal", 15, Weight::SemiBold) + 10.0f, rect.y + 13.0f,
+              std::to_string(used) + " / " + std::to_string(kFrameCount));
+        textRight(std::to_string(kRamSizeKb) + " KB en " + std::to_string(kFrameCount) + " marcos de " +
+                      std::to_string(kPageSizeKb) + " KB  ·  hasta " + std::to_string(kResidentSetLimit) +
+                      " marcos por proceso",
+                  rect.x + rect.width - 16.0f, rect.y + 16.0f, 12, kFaint);
+
+        const Rectangle area{rect.x + 16.0f, rect.y + 46.0f, rect.width - 32.0f, rect.height - 46.0f - 14.0f};
+        const int columns = kFrameCount / 2;
+        const float gap = 10.0f;
+        const float cellWidth = (area.width - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns);
+        const float cellHeight = (area.height - gap) / 2.0f;
+        const bool lru = mem_.replacement == ReplacementKind::LRU;
+
+        // La última referencia resalta su marco mientras dura el tick (y queda marcada si se pausa).
+        const MemoryEvent* last = mem_.events.empty() ? nullptr : &mem_.events.back();
+        const bool lastIsCurrent = last != nullptr && last->tick == snap_.clock;
+
+        for (int index = 0; index < kFrameCount; ++index) {
+            const std::size_t i = static_cast<std::size_t>(index);
+            const Frame& frame = mem_.frames[i];
+            const Rectangle cell{area.x + static_cast<float>(index % columns) * (cellWidth + gap),
+                                 area.y + static_cast<float>(index / columns) * (cellHeight + gap), cellWidth,
+                                 cellHeight};
+            const std::string title = std::string("MARCO ") + (index < 10 ? "0" : "") + std::to_string(index);
+
+            if (frame.isFree()) {
+                roundRect(cell, 10.0f, kBorder);
+                roundRect(inset(cell, 1.0f), 9.0f, kBg);
+                text(title, cell.x + 12.0f, cell.y + 10.0f, 11, kFaint, Weight::SemiBold);
+                textCentered("FREE", cell.x + cell.width / 2.0f, cell.y + cell.height / 2.0f - 8.0f, 16, kFaint,
+                             Weight::SemiBold);
+                textCentered(std::to_string(kPageSizeKb) + " KB libres", cell.x + cell.width / 2.0f,
+                             cell.y + cell.height / 2.0f + 14.0f, 11, withAlpha(kFaint, 0.8f));
+                continue;
+            }
+
+            const Color color = processColor(frame.pid);
+            const bool touched = lastIsCurrent && last->frame == index;
+            const gui::MemoryEventText event = touched ? gui::describeMemoryEvent(*last) : gui::MemoryEventText{};
+            if (touched) {
+                // Halo que se apaga a medida que avanza el tick.
+                const float glow = static_cast<float>(gui::eventGlow(visualClock_, last->tick));
+                roundRect({cell.x - 3.0f, cell.y - 3.0f, cell.width + 6.0f, cell.height + 6.0f}, 13.0f,
+                          withAlpha(eventColor(event.kind), 0.25f + 0.55f * glow));
+            }
+            roundRect(cell, 10.0f, withAlpha(color, 0.70f));
+            roundRect(inset(cell, 1.5f), 9.0f, kSurface);
+            roundRect(inset(cell, 1.5f), 9.0f, withAlpha(color, 0.17f));
+            roundRect({cell.x + 1.5f, cell.y + 12.0f, 4.0f, cell.height - 24.0f}, 2.0f, color);
+
+            text(title, cell.x + 14.0f, cell.y + 10.0f, 11, kMuted, Weight::SemiBold);
+            if (touched) {
+                // En marcos estrechos la etiqueta se abrevia para no pisar el título.
+                const float room = cell.width - 14.0f - textWidth(title, 11, Weight::SemiBold) - 8.0f - 8.0f;
+                std::string tag = event.tag;
+                if (event.kind == gui::MemoryEventKind::Replacement) {
+                    const bool global = last->cause == ReplacementCause::RamFullGlobal;
+                    for (const char* shorter : {global ? "GLOBAL" : "REEMPLAZO", global ? "GLOBAL" : "REEMPL."}) {
+                        if (textWidth(tag, 11, Weight::SemiBold) + 16.0f <= room) break;
+                        tag = shorter;
+                    }
+                }
+                tagRight(cell.x + cell.width - 8.0f, cell.y + 7.0f, tag, eventColor(event.kind));
+            }
+
+            const std::string pageLabel = "Pág " + std::to_string(frame.page);
+            text(pageLabel, cell.x + 14.0f, cell.y + 30.0f, 22, kText, Weight::SemiBold);
+            // Página que este proceso perdería en su próximo fallo, según el algoritmo activo.
+            const PCB* ownerPcb = findProcess(frame.pid);
+            const bool alive = ownerPcb != nullptr && !ownerPcb->isFinished();
+            const auto pages = mem_.pageCounts.find(frame.pid);
+            const int pageCount = pages != mem_.pageCounts.end() ? pages->second : 0;
+            if (alive && gui::nextVictimFrame(mem_.frames, mem_.frameTimes, frame.pid, mem_.replacement,
+                                              pageCount) == index) {
+                const float room = cell.width - 14.0f - textWidth(pageLabel, 22, Weight::SemiBold) - 10.0f - 8.0f;
+                const char* label = "próxima víctima";
+                if (textWidth(label, 11, Weight::SemiBold) + 16.0f > room) label = "víctima";
+                if (textWidth(label, 11, Weight::SemiBold) + 16.0f <= room) {
+                    tagRight(cell.x + cell.width - 8.0f, cell.y + 34.0f, label, kAmber);
+                }
+            }
+            const std::string owner = fit(processName(frame.pid), cell.width - 28.0f - 46.0f, 13, Weight::SemiBold);
+            text(owner, cell.x + 14.0f, cell.y + 60.0f, 13, color, Weight::SemiBold);
+            text("PID " + std::to_string(frame.pid), cell.x + 14.0f + textWidth(owner, 13, Weight::SemiBold) + 7.0f,
+                 cell.y + 61.0f, 12, kMuted);
+
+            // Marcas de tiempo: se destaca la que usa el algoritmo activo para elegir a la víctima.
+            const FrameTimes& times = mem_.frameTimes[i];
+            const float bottom = cell.y + cell.height - 24.0f;
+            if (bottom > cell.y + 78.0f) {
+                const std::string load = "carga t" + std::to_string(times.loadTick);
+                const std::string use = "uso t" + std::to_string(times.lastUseTick);
+                text(load, cell.x + 14.0f, bottom, 12, lru ? kFaint : kText, lru ? Weight::Regular : Weight::SemiBold);
+                text(use, cell.x + 14.0f + textWidth(load, 12, lru ? Weight::Regular : Weight::SemiBold) + 10.0f,
+                     bottom, 12, lru ? kText : kFaint, lru ? Weight::SemiBold : Weight::Regular);
+            }
+            if (contains(cell, mouse_)) {
+                tooltip_.title = "Marco " + std::to_string(index) + "  ·  " + processName(frame.pid) + " (PID " +
+                                 std::to_string(frame.pid) + "), página " + std::to_string(frame.page);
+                tooltip_.detail = "Cargada en el tick " + std::to_string(times.loadTick) +
+                                  "  ·  último uso en el tick " + std::to_string(times.lastUseTick);
+            }
+        }
+    }
+
+    /// Tabla de páginas y secuencia de referencias del proceso en CPU (o del fijado con un clic).
+    void drawPageTable(Rectangle rect) {
+        panel(rect);
+        const std::string title = "Tabla de páginas";
+        text(title, rect.x + 16.0f, rect.y + 14.0f, 15, kText, Weight::SemiBold);
+
+        // Fichas de los procesos: un clic fija uno; otro clic vuelve a seguir a la CPU.
+        float chipX = rect.x + 16.0f + textWidth(title, 15, Weight::SemiBold) + 14.0f;
+        const float chipsRight = rect.x + rect.width - 14.0f;
+        std::size_t hidden = 0;
+        for (const PCB& pcb : snap_.processes) {
+            const std::string name = fit(pcb.name, 96.0f, 12, Weight::SemiBold);
+            const std::string quota =
+                std::to_string(gui::residentFrames(mem_.frames, pcb.pid)) + "/" + std::to_string(kResidentSetLimit);
+            const float width = 26.0f + textWidth(name, 12, Weight::SemiBold) + 6.0f + textWidth(quota, 11) + 10.0f;
+            if (chipX + width > chipsRight - 34.0f) {
+                ++hidden;
+                continue;
+            }
+            const Rectangle chip{chipX, rect.y + 11.0f, width, 24.0f};
+            const bool selected = pcb.pid == focusPid_;
+            const bool over = hover(chip);
+            roundRect(chip, 12.0f, selected ? processColor(pcb.pid) : kBorder);
+            roundRect(inset(chip, 1.0f), 11.0f, selected || over ? kSurfaceHi : kSurface);
+            DrawCircleV({chip.x + 12.0f, chip.y + 12.0f}, 4.0f,
+                        pcb.isFinished() ? withAlpha(processColor(pcb.pid), 0.5f) : processColor(pcb.pid));
+            text(name, chip.x + 21.0f, chip.y + 5.5f, 12, selected ? kText : kMuted, Weight::SemiBold);
+            text(quota, chip.x + 21.0f + textWidth(name, 12, Weight::SemiBold) + 6.0f, chip.y + 6.5f, 11, kFaint);
+            if (over && pressed_) pinnedPid_ = pinnedPid_ == pcb.pid ? kNoPid : pcb.pid;
+            chipX += width + 6.0f;
+        }
+        if (hidden > 0) text("+" + std::to_string(hidden), chipX + 2.0f, rect.y + 17.0f, 12, kFaint, Weight::SemiBold);
+
+        const float left = rect.x + 16.0f;
+        const float inner = rect.width - 32.0f;
+        if (!focus_) {
+            const float centerX = rect.x + rect.width / 2.0f;
+            const float centerY = rect.y + rect.height / 2.0f;
+            textCentered("Todavía no hay procesos", centerX, centerY - 10.0f, 15, kMuted, Weight::SemiBold);
+            textCentered("Cada proceso tendrá ceil(tam_kb / 8) páginas y una secuencia de referencias aleatoria",
+                         centerX, centerY + 14.0f, 13, kFaint);
+            return;
+        }
+
+        const PCB& pcb = focus_->pcb;
+        const ProcessMemory& memory = focus_->memory;
+        const Color color = processColor(pcb.pid);
+        const int resident = memory.pageTable.residentCount();
+        clip({rect.x + 2.0f, rect.y + 40.0f, rect.width - 4.0f, rect.height - 44.0f});
+
+        // Resumen del proceso.
+        float y = rect.y + 48.0f;
+        const std::string name = fit(pcb.name, inner * 0.3f, 14, Weight::SemiBold);
+        DrawCircleV({left + 5.0f, y + 8.0f}, 4.5f, color);
+        text(name, left + 16.0f, y, 14, kText, Weight::SemiBold);
+        const std::string summary =
+            "PID " + std::to_string(pcb.pid) + "  ·  " + std::to_string(memory.sizeKb) + " KB = " +
+            std::to_string(memory.pageTable.pageCount()) +
+            (memory.pageTable.pageCount() == 1 ? " página" : " páginas") +
+            "  ·  marcos " + std::to_string(resident) + "/" + std::to_string(kResidentSetLimit) + "  ·  hits " +
+            std::to_string(memory.hits) + "  ·  faults " + std::to_string(memory.faults);
+        text(fit(summary, inner - 16.0f - textWidth(name, 14, Weight::SemiBold) - 12.0f - 120.0f, 12),
+             left + 16.0f + textWidth(name, 14, Weight::SemiBold) + 12.0f, y + 1.5f, 12, kMuted);
+        textRight(pinnedPid_ == pcb.pid ? "fijado (clic para soltar)" : "siguiendo a la CPU",
+                  rect.x + rect.width - 16.0f, y + 1.5f, 12, pinnedPid_ == pcb.pid ? kAmber : kFaint);
+        y += 28.0f;
+
+        // Secuencia de referencias: una celda por tick de ráfaga; el cursor marca la próxima.
+        text("SECUENCIA DE REFERENCIAS", left, y, 11, kFaint, Weight::SemiBold);
+        const std::size_t resolved = static_cast<std::size_t>(pcb.executedTime());
+        textRight(std::to_string(resolved) + " de " + std::to_string(memory.references.size()) + " resueltas",
+                  rect.x + rect.width - 16.0f, y, 11, kFaint);
+        y += 18.0f;
+        const float cellSize = 24.0f, cellGap = 4.0f;
+        const std::size_t capacity =
+            static_cast<std::size_t>(std::max(1.0f, std::floor((inner + cellGap) / (cellSize + cellGap))));
+        const std::size_t total = memory.references.size();
+        const std::size_t first = gui::referenceWindowStart(total, resolved, capacity);
+        const std::size_t shown = std::min(capacity, total - first);
+        for (std::size_t k = 0; k < shown; ++k) {
+            const std::size_t index = first + k;
+            const Rectangle cell{left + static_cast<float>(k) * (cellSize + cellGap), y, cellSize, cellSize};
+            const bool done = index < resolved;
+            const bool next = index == resolved && !pcb.isFinished();
+            // En los extremos, puntos suspensivos si la secuencia sigue fuera de la ventana.
+            const bool more = (k == 0 && first > 0) || (k + 1 == shown && first + shown < total);
+            if (next) roundRect({cell.x - 2.0f, cell.y - 2.0f, cellSize + 4.0f, cellSize + 4.0f}, 8.0f, kText);
+            roundRect(cell, 6.0f, done ? withAlpha(color, 0.38f) : (next ? color : kTrack));
+            textCentered(more ? "…" : std::to_string(memory.references[index]), cell.x + cellSize / 2.0f, cell.y + 5.0f,
+                         12, next ? kInk : (done ? kText : kMuted), Weight::SemiBold);
+            if (!more && contains(cell, mouse_)) {
+                tooltip_.title = "Referencia " + std::to_string(index + 1) + " de " + std::to_string(total) +
+                                 ": página " + std::to_string(memory.references[index]);
+                tooltip_.detail = done ? "Ya resuelta por la MMU"
+                                       : (next ? "Es la que pedirá en su próximo tick de CPU" : "Pendiente");
+            }
+        }
+        y += cellSize + 14.0f;
+
+        // Tabla de páginas: una celda por página lógica, con su marco y su bit de presencia.
+        text("PÁGINAS LÓGICAS", left, y, 11, kFaint, Weight::SemiBold);
+        textRight(mem_.replacement == ReplacementKind::LRU ? "P = bit de presencia  ·  t = último uso (LRU)"
+                                                           : "P = bit de presencia  ·  t = tick de carga (FIFO)",
+                  rect.x + rect.width - 16.0f, y, 11, kFaint);
+        y += 18.0f;
+        // Las celdas se estiran para llenar la fila: con la ventana por defecto caben 8 (toda la RAM).
+        const float pageMinWidth = 84.0f, pageHeight = 46.0f, pageGap = 6.0f;
+        const int perRow = std::max(1, static_cast<int>(std::floor((inner + pageGap) / (pageMinWidth + pageGap))));
+        const float pageWidth = (inner - pageGap * static_cast<float>(perRow - 1)) / static_cast<float>(perRow);
+        const int rows = std::max(1, static_cast<int>(std::floor((rect.y + rect.height - 10.0f - y + pageGap) /
+                                                                  (pageHeight + pageGap))));
+        const int pageCount = memory.pageTable.pageCount();
+        const int room = perRow * rows;
+        const int drawn = pageCount <= room ? pageCount : room - 1;  // la última celda avisa cuántas faltan
+        const std::vector<PageTableEntry>& entries = memory.pageTable.entries();
+        for (int page = 0; page < drawn; ++page) {
+            const PageTableEntry& entry = entries[static_cast<std::size_t>(page)];
+            const Rectangle cell{left + static_cast<float>(page % perRow) * (pageWidth + pageGap),
+                                 y + static_cast<float>(page / perRow) * (pageHeight + pageGap), pageWidth, pageHeight};
+            if (entry.present) {
+                roundRect(cell, 8.0f, withAlpha(color, 0.75f));
+                roundRect(inset(cell, 1.5f), 7.0f, kSurface);
+                roundRect(inset(cell, 1.5f), 7.0f, withAlpha(color, 0.20f));
+            } else {
+                roundRect(cell, 8.0f, kBorder);
+                roundRect(inset(cell, 1.0f), 7.0f, kBg);
+            }
+            text("Pág " + std::to_string(page), cell.x + 9.0f, cell.y + 7.0f, 12, entry.present ? kText : kMuted,
+                 Weight::SemiBold);
+            textRight(entry.present ? "P=1" : "P=0", cell.x + cell.width - 9.0f, cell.y + 8.0f, 11,
+                      entry.present ? kGreen : kFaint, Weight::SemiBold);
+            if (entry.present) {
+                const long tick = mem_.replacement == ReplacementKind::LRU ? entry.lastUseTick : entry.loadTick;
+                const std::string tickText = "t" + std::to_string(tick);
+                std::string frameText = "Marco " + std::to_string(entry.frame);
+                if (textWidth(frameText, 11, Weight::SemiBold) + textWidth(tickText, 11) + 26.0f > cell.width) {
+                    frameText = "M" + std::to_string(entry.frame);  // ticks largos en celdas estrechas
+                }
+                text(frameText, cell.x + 9.0f, cell.y + 26.0f, 11, color, Weight::SemiBold);
+                textRight(tickText, cell.x + cell.width - 9.0f, cell.y + 26.0f, 11, kMuted);
+            } else {
+                text("no cargada", cell.x + 9.0f, cell.y + 26.0f, 11, kFaint);
+            }
+        }
+        if (drawn < pageCount) {
+            const Rectangle cell{left + static_cast<float>(drawn % perRow) * (pageWidth + pageGap),
+                                 y + static_cast<float>(drawn / perRow) * (pageHeight + pageGap), pageWidth,
+                                 pageHeight};
+            roundRect(cell, 8.0f, kTrack);
+            textCentered("+" + std::to_string(pageCount - drawn) + " más", cell.x + cell.width / 2.0f, cell.y + 15.0f,
+                         12, kMuted, Weight::SemiBold);
+        }
+        EndScissorMode();
+    }
+
+    /// Referencias a memoria en vivo: una fila por tick de CPU, la más reciente abajo.
+    void drawMemoryEvents(Rectangle rect) {
+        panel(rect);
+        const std::string title = "Eventos de memoria";
+        text(title, rect.x + 16.0f, rect.y + 14.0f, 15, kText, Weight::SemiBold);
+        badge(rect.x + 16.0f + textWidth(title, 15, Weight::SemiBold) + 10.0f, rect.y + 13.0f,
+              std::to_string(mem_.stats.references));
+        textRight(std::string("reemplazo ") + replacementName(mem_.replacement), rect.x + rect.width - 16.0f,
+                  rect.y + 16.0f, 12, kFaint);
+        DrawRectangleRec({rect.x + 16.0f, rect.y + 44.0f, rect.width - 32.0f, 1.0f}, kBorder);
+
+        const Rectangle view{rect.x + 8.0f, rect.y + 50.0f, rect.width - 16.0f, rect.height - 50.0f - 10.0f};
+        if (mem_.events.empty()) {
+            const float centerX = rect.x + rect.width / 2.0f;
+            const float centerY = view.y + view.height / 2.0f;
+            textCentered("Aún no hay referencias a memoria", centerX, centerY - 20.0f, 15, kMuted, Weight::SemiBold);
+            textCentered("En cada tick, el proceso en CPU pide una página", centerX, centerY + 4.0f, 13, kFaint);
+            textCentered("de su secuencia: acierto, fallo o reemplazo", centerX, centerY + 22.0f, 13, kFaint);
+            return;
+        }
+
+        const float minRowHeight = 46.0f;
+        const std::size_t fitRows = static_cast<std::size_t>(std::max(1.0f, std::floor(view.height / minRowHeight)));
+        const std::size_t shown = std::min(fitRows, mem_.events.size());
+        const std::size_t firstEvent = mem_.events.size() - shown;
+        // La lista crece hacia abajo (la referencia más reciente es la última fila); cuando
+        // se llena, las filas se reparten todo el alto y las más antiguas dejan de mostrarse.
+        const float rowHeight = shown == fitRows ? view.height / static_cast<float>(fitRows) : minRowHeight;
+        const float top = view.y;
+        clip(view);
+        for (std::size_t k = 0; k < shown; ++k) {
+            const MemoryEvent& event = mem_.events[firstEvent + k];
+            const gui::MemoryEventText info = gui::describeMemoryEvent(event);
+            const Color tint = eventColor(info.kind);
+            const Rectangle row{view.x + 2.0f,
+                                top + rowHeight * static_cast<float>(k) + 2.0f + (rowHeight - minRowHeight) / 2.0f,
+                                view.width - 4.0f, minRowHeight - 4.0f};
+            const bool newest = k + 1 == shown;
+            if (newest) {
+                const float glow = event.tick == snap_.clock
+                                       ? static_cast<float>(gui::eventGlow(visualClock_, event.tick))
+                                       : 0.0f;
+                roundRect(row, 8.0f, withAlpha(tint, 0.08f + 0.14f * glow));
+            }
+            roundRect({row.x, row.y + 6.0f, 3.0f, row.height - 12.0f}, 1.5f, tint);
+
+            const std::string tick = "t" + std::to_string(event.tick);
+            text(tick, row.x + 12.0f, row.y + 5.0f, 12, kMuted, Weight::SemiBold);
+            const float nameX = row.x + 12.0f + std::max(34.0f, textWidth(tick, 12, Weight::SemiBold) + 10.0f);
+            const float tagLeft = tagRight(row.x + row.width - 8.0f, row.y + 3.0f, info.tag, tint);
+            DrawCircleV({nameX + 4.0f, row.y + 12.5f}, 4.0f, processColor(event.pid));
+            const std::string page = "pide la página " + std::to_string(event.page);
+            const std::string name = fit(processName(event.pid),
+                                         tagLeft - nameX - 14.0f - textWidth(page, 13) - 16.0f, 13, Weight::SemiBold);
+            text(name, nameX + 14.0f, row.y + 4.0f, 13, kText, Weight::SemiBold);
+            text(page, nameX + 14.0f + textWidth(name, 13, Weight::SemiBold) + 8.0f, row.y + 4.0f, 13, kMuted);
+            text(fit(info.detail, row.width - (nameX - row.x) - 22.0f, 12), nameX + 14.0f, row.y + 23.0f, 12,
+                 info.kind == gui::MemoryEventKind::Replacement ? withAlpha(kRed, 0.9f) : kFaint);
+        }
+        EndScissorMode();
+    }
+
     // ----------------------------------------------------------------------- pie
 
     void drawFooter(float x, float y, float width) {
-        text("Espacio: iniciar / pausar     R / S: política RR / SRTF     ← →: desplazar el Gantt", x + 4.0f, y, 12,
-             kFaint);
+        text(view_ == View::Memory
+                 ? "Espacio: iniciar / pausar     F / L: reemplazo FIFO / LRU     R / S: RR / SRTF     M: planificación"
+                 : "Espacio: iniciar / pausar     R / S: política RR / SRTF     ← →: desplazar el Gantt     M: memoria",
+             x + 4.0f, y, 12, kFaint);
         textRight("La consola sigue activa: ventana y shell controlan el mismo Kernel", x + width - 4.0f, y, 12,
                   kFaint);
     }
@@ -1221,9 +1669,23 @@ private:
         }
     };
 
+    /// Vistas de la ventana.
+    enum class View { Scheduling, Memory };
+
+    static constexpr std::size_t kFeedEvents = 60;  ///< Referencias recientes que pide la vista de memoria.
+    static constexpr float kTabsLeft = 500.0f;      ///< Pestañas de la cabecera: borde izquierdo...
+    static constexpr float kTabsWidth = 232.0f;     ///< ...y ancho.
+
     Kernel& kernel_;
     Fonts fonts_;
     SystemSnapshot snap_;
+    View view_ = View::Scheduling;
+
+    // Vista de memoria: copias que se refrescan en cada cuadro mientras está abierta.
+    MemorySnapshot mem_;                      ///< Marcos, marcas de tiempo y últimas referencias.
+    std::optional<ProcessMemoryView> focus_;  ///< Tabla de páginas del proceso que se está mirando.
+    int focusPid_ = kNoPid;                   ///< PID de ese proceso.
+    int pinnedPid_ = kNoPid;                  ///< Proceso fijado con un clic (kNoPid: sigue a la CPU).
 
     // Entrada del cuadro actual.
     Vector2 mouse_{0.0f, 0.0f};
@@ -1273,7 +1735,7 @@ void runGui(Kernel& kernel) {
     disableAppNap();             // macOS: la ventana oculta no frena el bucle ni el reloj
     SetTraceLogLevel(LOG_NONE);  // raylib no escribe en la consola: es de la shell
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT);
-    InitWindow(1320, 860, "Simulador de Kernel — Shell & Scheduling Engine");
+    InitWindow(1320, 860, "Simulador de Kernel — Scheduling Engine & MMU");
     if (!IsWindowReady()) {
         reportFailure();
         return;

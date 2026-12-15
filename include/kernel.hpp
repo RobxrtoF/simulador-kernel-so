@@ -70,10 +70,12 @@ struct SystemSnapshot {
 struct MemorySnapshot {
     ReplacementKind replacement = kDefaultReplacement;  ///< Algoritmo de reemplazo activo.
     FrameTable frames{};                 ///< Los 8 marcos de la RAM.
+    FrameTimesTable frameTimes{};        ///< Tick de carga y de último uso de la página de cada marco.
     MemoryStats stats;                   ///< Contadores globales.
     std::vector<MemoryEvent> events;     ///< Referencias más recientes, en orden cronológico.
     long omittedEvents = 0;              ///< Referencias anteriores que no vienen en `events`.
     std::map<int, std::string> names;    ///< PID → nombre del proceso (para mostrar el historial).
+    std::map<int, int> pageCounts;       ///< PID → páginas lógicas del proceso.
 };
 
 /**
