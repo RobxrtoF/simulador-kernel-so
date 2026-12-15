@@ -43,6 +43,19 @@ constexpr int kMaxProcessSizeKb = 1024;
  */
 constexpr long kMaxBurstTicks = 100000;
 
+/**
+ * @brief Tamaño que se asume cuando el código crea un proceso sin indicarlo: una página.
+ *
+ * La shell y los archivos de traza SIEMPRE exigen tam_kb. Este valor solo lo
+ * usan las pruebas de planificación, a las que no les interesa la memoria.
+ */
+constexpr int kDefaultProcessSizeKb = kPageSizeKb;
+
+/// true si `sizeKb` es un tamaño de proceso aceptable (1 .. kMaxProcessSizeKb).
+constexpr bool isValidProcessSize(long sizeKb) { return sizeKb >= 1 && sizeKb <= kMaxProcessSizeKb; }
+/// true si `burst` es una ráfaga aceptable (1 .. kMaxBurstTicks).
+constexpr bool isValidBurst(long burst) { return burst >= 1 && burst <= kMaxBurstTicks; }
+
 /// Marco «ninguno»: la página no está cargada en RAM.
 constexpr int kNoFrame = -1;
 /// Página «ninguna»: el marco no contiene nada.

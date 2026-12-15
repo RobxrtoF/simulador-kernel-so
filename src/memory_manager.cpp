@@ -26,6 +26,17 @@ void MemoryManager::seed(std::uint32_t seedValue) { rng_.seed(seedValue); }
 
 // ------------------------------------------------------------------- procesos
 
+namespace {
+
+void requireValidSize(int sizeKb) {
+    if (!isValidProcessSize(sizeKb)) {
+        throw std::invalid_argument("El tamaño del proceso debe estar entre 1 y " +
+                                    std::to_string(kMaxProcessSizeKb) + " KB.");
+    }
+}
+
+}  // namespace
+
 std::vector<int> MemoryManager::generateReferences(int pageCount, long length) {
     std::vector<int> references(static_cast<std::size_t>(length));
     // rng_() entrega 32 bits uniformes; el resto de dividir por la cantidad de
@@ -39,21 +50,15 @@ std::vector<int> MemoryManager::generateReferences(int pageCount, long length) {
 }
 
 const ProcessMemory& MemoryManager::registerProcess(int pid, int sizeKb, long burst) {
-    if (sizeKb <= 0 || sizeKb > kMaxProcessSizeKb) {
-        throw std::invalid_argument("El tamaño del proceso debe estar entre 1 y " +
-                                    std::to_string(kMaxProcessSizeKb) + " KB.");
-    }
-    if (burst <= 0 || burst > kMaxBurstTicks) {
+    requireValidSize(sizeKb);
+    if (!isValidBurst(burst)) {
         throw std::invalid_argument("La ráfaga debe estar entre 1 y " + std::to_string(kMaxBurstTicks) + " ticks.");
     }
     return insert(pid, sizeKb, generateReferences(pagesForSize(sizeKb), burst));
 }
 
 const ProcessMemory& MemoryManager::registerProcess(int pid, int sizeKb, std::vector<int> references) {
-    if (sizeKb <= 0 || sizeKb > kMaxProcessSizeKb) {
-        throw std::invalid_argument("El tamaño del proceso debe estar entre 1 y " +
-                                    std::to_string(kMaxProcessSizeKb) + " KB.");
-    }
+    requireValidSize(sizeKb);
     if (references.empty()) throw std::invalid_argument("La secuencia de referencias no puede estar vacía.");
     const int pageCount = pagesForSize(sizeKb);
     for (int page : references) {
