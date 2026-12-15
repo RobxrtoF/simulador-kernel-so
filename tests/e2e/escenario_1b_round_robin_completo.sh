@@ -9,9 +9,9 @@ source "$(dirname "$0")/lib.sh"
 OUTPUT=$(run_session "$BIN" <<'EOF'
 set_sched RR 2
 set_speed 50
-create P1 5 2
-create P2 3 1
-create P3 2 3
+create P1 5 32 2
+create P2 3 16 1
+create P3 2 8 3
 start
 @sleep 1.5
 gantt

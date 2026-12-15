@@ -43,9 +43,9 @@ Kernel::~Kernel() {
 
 // ============================ API del Hilo CLI ============================
 
-PCB Kernel::createProcess(const std::string& name, long burst, int priority) {
+PCB Kernel::createProcess(const std::string& name, long burst, int priority, int sizeKb) {
     MutexGuard lock(mutex_);
-    const PCB created = sim_.createProcess(name, burst, priority);
+    const PCB created = sim_.createProcess(name, burst, priority, sizeKb);
     pthread_cond_signal(&wakeEngine_);  // si el motor esperaba trabajo, ya lo hay
     return created;
 }
@@ -56,7 +56,8 @@ std::vector<PCB> Kernel::loadProcesses(const std::vector<ProcessSpec>& specs, lo
     std::vector<int> pids;
     pids.reserve(specs.size());
     for (const ProcessSpec& spec : specs) {
-        pids.push_back(sim_.addProcess(spec.name, spec.burst, spec.priority, baseTick + spec.arrival).pid);
+        pids.push_back(
+            sim_.addProcess(spec.name, spec.burst, spec.priority, baseTick + spec.arrival, spec.sizeKb).pid);
     }
     sim_.admitArrivals();  // los que llegan "ahora" pasan a LISTO de inmediato
 
@@ -92,6 +93,16 @@ void Kernel::setAging(int ticks) {
 void Kernel::setSpeed(int msPerTick) {
     MutexGuard lock(mutex_);
     msPerTick_ = std::max(1, msPerTick);
+}
+
+void Kernel::setReplacement(ReplacementKind kind) {
+    MutexGuard lock(mutex_);
+    sim_.setReplacement(kind);  // rige desde el siguiente fallo de página
+}
+
+void Kernel::seedReferences(std::uint32_t seed) {
+    MutexGuard lock(mutex_);
+    sim_.seedReferences(seed);
 }
 
 bool Kernel::start() {
@@ -149,7 +160,40 @@ SystemSnapshot Kernel::snapshot() const {
     snap.readyQueue.assign(sim_.readyQueue().begin(), sim_.readyQueue().end());
     snap.gantt = sim_.gantt().segments();
     snap.stats = sim_.stats();
+    snap.replacement = sim_.memory().policy();
+    snap.frames = sim_.memory().frames();
+    snap.memoryStats = sim_.memory().stats();
     return snap;
+}
+
+MemorySnapshot Kernel::memorySnapshot(std::size_t maxEvents) const {
+    MutexGuard lock(mutex_);
+    const MemoryManager& mmu = sim_.memory();
+    MemorySnapshot snap;
+    snap.replacement = mmu.policy();
+    snap.frames = mmu.frames();
+    snap.frameTimes = mmu.frameTimes();
+    snap.stats = mmu.stats();
+    // Solo se copian las referencias pedidas, empezando por la más reciente.
+    const std::deque<MemoryEvent>& events = mmu.events();
+    const std::size_t count = std::min(maxEvents, events.size());
+    snap.events.assign(events.end() - static_cast<std::ptrdiff_t>(count), events.end());
+    snap.omittedEvents = mmu.stats().references - static_cast<long>(count);
+    for (const PCB* pcb : sim_.table().all()) {
+        snap.names.emplace(pcb->pid, pcb->name);
+        if (const ProcessMemory* memory = mmu.find(pcb->pid)) {
+            snap.pageCounts.emplace(pcb->pid, memory->pageTable.pageCount());
+        }
+    }
+    return snap;
+}
+
+std::optional<ProcessMemoryView> Kernel::processMemory(int pid) const {
+    MutexGuard lock(mutex_);
+    const PCB* pcb = sim_.table().find(pid);
+    const ProcessMemory* memory = sim_.memory().find(pid);
+    if (pcb == nullptr || memory == nullptr) return std::nullopt;
+    return ProcessMemoryView{*pcb, *memory, sim_.memory().policy()};
 }
 
 // ============================ API del Hilo Motor ============================

@@ -224,3 +224,127 @@ TEST_CASE("CLI gui: pide la ventana o explica cómo compilar la interfaz") {
     cli.execute("gui ahora");
     CHECK(contains(out.str(), "[ERROR DE SINTAXIS]: El comando 'gui' no recibe parámetros."));
 }
+
+TEST_CASE("GUI memoria: cada referencia se describe con su etiqueta y lo que pasó con los marcos") {
+    MemoryManager mmu(1);
+    mmu.registerProcess(1, 32, std::vector<int>{0, 1, 2, 0, 3});  // el ejemplo del enunciado
+    const gui::MemoryEventText fault = gui::describeMemoryEvent(mmu.access(1, 0, 1));
+    CHECK(fault.kind == gui::MemoryEventKind::Fault);
+    CHECK_EQ(fault.tag, "FAULT");
+    CHECK_EQ(fault.detail, "Entra al marco 0, que estaba FREE");
+    mmu.access(1, 1, 2);
+    mmu.access(1, 2, 3);
+    const gui::MemoryEventText hit = gui::describeMemoryEvent(mmu.access(1, 3, 4));
+    CHECK(hit.kind == gui::MemoryEventKind::Hit);
+    CHECK_EQ(hit.tag, "HIT");
+    CHECK_EQ(hit.detail, "Ya estaba en el marco 0");
+    const gui::MemoryEventText replaced = gui::describeMemoryEvent(mmu.access(1, 4, 5));
+    CHECK(replaced.kind == gui::MemoryEventKind::Replacement);
+    CHECK_EQ(replaced.tag, "REEMPLAZO FIFO");
+    CHECK_EQ(replaced.detail, "Sale la página 0 del marco 0 (cuota llena)");
+
+    MemoryEvent global;
+    global.outcome = AccessOutcome::Replaced;
+    global.cause = ReplacementCause::RamFullGlobal;
+    global.algorithm = ReplacementKind::LRU;
+    global.frame = 5;
+    global.victimPid = 3;
+    global.victimPage = 2;
+    CHECK_EQ(gui::describeMemoryEvent(global).tag, "GLOBAL LRU");
+    CHECK_EQ(gui::describeMemoryEvent(global).detail, "Sale la página 2 del PID 3 del marco 5 (RAM llena)");
+}
+
+TEST_CASE("GUI memoria: la próxima víctima es la que elegiría el algoritmo activo") {
+    // Tras [0, 1, 2, 0]: las páginas 0, 1 y 2 están en los marcos 0, 1 y 2; la 0 se usó en el tick 4.
+    MemoryManager mmu(1);
+    mmu.registerProcess(1, 32, std::vector<int>{0, 1, 2, 0, 3});
+    mmu.registerProcess(2, 16, std::vector<int>{0});
+    CHECK_EQ(gui::nextVictimFrame(mmu.frames(), mmu.frameTimes(), 1, ReplacementKind::FIFO, 4), kNoFrame);
+    for (long tick = 1; tick <= 4; ++tick) {
+        if (tick == 3) {
+            CHECK_EQ(gui::nextVictimFrame(mmu.frames(), mmu.frameTimes(), 1, ReplacementKind::FIFO, 4), kNoFrame);
+        }
+        mmu.access(1, tick - 1, tick);
+    }
+    mmu.access(2, 0, 5);
+    CHECK_EQ(gui::residentFrames(mmu.frames(), 1), 3);
+    CHECK_EQ(gui::residentFrames(mmu.frames(), 2), 1);
+    CHECK_EQ(gui::residentFrames(mmu.frames(), 9), 0);
+    CHECK_EQ(gui::nextVictimFrame(mmu.frames(), mmu.frameTimes(), 1, ReplacementKind::FIFO, 4), 0);  // la más antigua
+    CHECK_EQ(gui::nextVictimFrame(mmu.frames(), mmu.frameTimes(), 1, ReplacementKind::LRU, 4), 1);   // la menos usada
+    CHECK_EQ(gui::nextVictimFrame(mmu.frames(), mmu.frameTimes(), 2, ReplacementKind::LRU, 2), kNoFrame);
+    // Con todas sus páginas en RAM el proceso no puede fallar: no hay víctima que señalar.
+    CHECK_EQ(gui::nextVictimFrame(mmu.frames(), mmu.frameTimes(), 1, ReplacementKind::FIFO, 3), kNoFrame);
+
+    // Coincide con lo que la MMU hace de verdad en el siguiente fallo.
+    const MemoryEvent event = mmu.access(1, 4, 6);
+    CHECK_EQ(event.frame, 0);
+    CHECK_EQ(mmu.frameTimes()[0].loadTick, 6L);
+    CHECK_EQ(mmu.frameTimes()[3].loadTick, 5L);   // marco del PID 2
+    CHECK_EQ(mmu.frameTimes()[7].loadTick, kNoTick);  // marco FREE
+}
+
+TEST_CASE("GUI memoria: con la RAM llena la próxima víctima sale del propio proceso aunque le quede cuota") {
+    MemoryManager mmu(1);
+    for (int pid = 1; pid <= 3; ++pid) mmu.registerProcess(pid, 32, std::vector<int>{0, 1, 2});  // 4 páginas
+    mmu.registerProcess(4, 16, std::vector<int>{0});
+    const auto victim = [&mmu](int pid, ReplacementKind kind, int pageCount) {
+        return gui::nextVictimFrame(mmu.frames(), mmu.frameTimes(), pid, kind, pageCount);
+    };
+    long tick = 0;
+    for (int pid = 1; pid <= 2; ++pid) {
+        for (long executed = 0; executed < 3; ++executed) mmu.access(pid, executed, ++tick);
+    }
+    mmu.access(3, 0, ++tick);  // marco 6
+    CHECK_EQ(victim(3, ReplacementKind::FIFO, 4), kNoFrame);  // todavía queda FREE el marco 7
+    mmu.access(3, 1, ++tick);  // marco 7: RAM llena con el PID 3 en 2 de 3 marcos
+    CHECK_EQ(gui::residentFrames(mmu.frames(), 3), 2);
+    CHECK_EQ(victim(3, ReplacementKind::FIFO, 4), 6);
+    CHECK_EQ(victim(3, ReplacementKind::LRU, 4), 6);
+    CHECK_EQ(victim(1, ReplacementKind::FIFO, 4), 0);
+    // Sin páginas residentes el reemplazo sería global: no hay víctima propia que señalar.
+    CHECK_EQ(victim(4, ReplacementKind::FIFO, 2), kNoFrame);
+
+    // Coincide con lo que la MMU hace de verdad en ese fallo.
+    const MemoryEvent event = mmu.access(3, 2, ++tick);
+    CHECK(event.cause == ReplacementCause::RamFull);
+    CHECK_EQ(event.frame, 6);
+}
+
+TEST_CASE("GUI memoria: resalte de la última referencia, ventana de la secuencia y porcentajes") {
+    CHECK(near(gui::eventGlow(4.0, 5), 1.0));   // el tick 5 empieza en t=4
+    CHECK(near(gui::eventGlow(4.5, 5), 0.5));
+    CHECK(near(gui::eventGlow(5.0, 5), 0.0));
+    CHECK(near(gui::eventGlow(9.0, 5), 0.0));   // referencias viejas no brillan
+    CHECK(near(gui::eventGlow(3.0, 5), 1.0));   // ni se pasa de 1
+
+    CHECK_EQ(gui::referenceWindowStart(5, 3, 10), static_cast<std::size_t>(0));     // cabe completa
+    CHECK_EQ(gui::referenceWindowStart(100, 0, 12), static_cast<std::size_t>(0));
+    CHECK_EQ(gui::referenceWindowStart(100, 20, 12), static_cast<std::size_t>(16)); // deja 4 resueltas a la vista
+    CHECK_EQ(gui::referenceWindowStart(100, 99, 12), static_cast<std::size_t>(88)); // no pasa del final
+    CHECK_EQ(gui::referenceWindowStart(100, 100, 12), static_cast<std::size_t>(88));
+    CHECK_EQ(gui::referenceWindowStart(7, 3, 0), static_cast<std::size_t>(0));
+
+    CHECK_EQ(gui::formatPercent(37.5), "37.5%");
+    CHECK_EQ(gui::formatPercent(0.0), "0.0%");
+    CHECK_EQ(gui::formatPercent(100.0), "100.0%");
+}
+
+TEST_CASE("GUI memoria: la instantánea trae los marcos, sus marcas de tiempo y la política de reemplazo") {
+    Kernel kernel;
+    kernel.setReplacement(ReplacementKind::LRU);
+    kernel.createProcess("P1", 3, 3, 32);
+    kernel.start();
+    kernel.runNextTick();
+    const SystemSnapshot snap = kernel.snapshot();
+    CHECK(snap.replacement == ReplacementKind::LRU);
+    CHECK_EQ(snap.frames[0].pid, 1);
+    CHECK_EQ(snap.memoryStats.references, 1L);
+    CHECK_EQ(snap.memoryStats.faults, 1L);
+    const MemorySnapshot memory = kernel.memorySnapshot(40);
+    CHECK_EQ(memory.frames[0].pid, 1);
+    CHECK_EQ(memory.frameTimes[0].loadTick, 1L);
+    CHECK_EQ(memory.frameTimes[0].lastUseTick, 1L);
+    CHECK_EQ(memory.frameTimes[1].loadTick, kNoTick);
+    CHECK_EQ(memory.events.size(), static_cast<std::size_t>(1));
+}

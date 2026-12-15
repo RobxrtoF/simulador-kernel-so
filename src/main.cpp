@@ -8,13 +8,18 @@
  * @endcode
  * El hilo principal espera (pthread_join) a que la CLI termine con `exit` o con
  * el fin de la entrada, ordena el apagado del motor, lo espera y libera la
- * memoria dinámica de los PCB.
+ * memoria dinámica de los PCB y de la MMU.
+ *
+ * La gestión de memoria (Fase II) no agrega hilos: la MMU se ejecuta dentro
+ * de cada tick del Hilo Motor.
  */
 #include <pthread.h>
 #include <unistd.h>
 
 #include <csignal>
 
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 
@@ -22,6 +27,7 @@
 #include "engine.hpp"
 #include "gui.hpp"
 #include "kernel.hpp"
+#include "parser.hpp"
 
 namespace {
 
@@ -44,12 +50,28 @@ void installInterruptHandler() {
     sigaction(SIGINT, &action, nullptr);
 }
 
+/**
+ * Las secuencias de referencias a páginas son aleatorias. Para repetir una
+ * corrida (una demostración, una captura del informe, una prueba) basta con
+ * fijar la semilla: SIM_SEED=42 ./simulador. Un valor que no sea un entero
+ * no negativo se ignora y la semilla sigue siendo aleatoria.
+ */
+void applySeedFromEnvironment(sim::Kernel& kernel) {
+    const char* text = std::getenv("SIM_SEED");
+    if (text == nullptr) return;
+    long seed = 0;
+    if (sim::parseInteger(text, seed) == sim::IntParse::Ok && seed >= 0) {
+        kernel.seedReferences(static_cast<std::uint32_t>(seed));
+    }
+}
+
 }  // namespace
 
 int main() {
     installInterruptHandler();  // antes de crear los hilos: todos heredan el manejador
 
     sim::Kernel kernel;  // estado compartido (mutex + variable de condición)
+    applySeedFromEnvironment(kernel);
 
     pthread_t engineThread;
     int rc = pthread_create(&engineThread, nullptr, sim::engineThreadMain, &kernel);

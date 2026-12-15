@@ -79,7 +79,11 @@ private:
     void cmdLoad(const Args& args);
     void cmdPs(const Args& args);
     void cmdPcb(const Args& args);
+    void cmdMem(const Args& args);
+    void cmdPagetable(const Args& args);
+    void cmdPagefaults(const Args& args);
     void cmdSetSched(const Args& args);
+    void cmdSetRepl(const Args& args);
     void cmdSetAging(const Args& args);
     void cmdSetSpeed(const Args& args);
     void cmdStart(const Args& args);

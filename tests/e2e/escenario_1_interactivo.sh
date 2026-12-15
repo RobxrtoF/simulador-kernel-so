@@ -12,9 +12,9 @@ source "$(dirname "$0")/lib.sh"
 OUTPUT=$(run_session "$BIN" <<'EOF'
 set_sched RR 2
 set_speed 200
-create P1 5 2
-create P2 3 1
-create P3 2 3
+create P1 5 32 2
+create P2 3 16 1
+create P3 2 8 3
 start
 @sleep 0.5
 ps
@@ -36,10 +36,11 @@ STATUS=$?
 
 echo "Escenario 1: RR q=2 -> pausa -> SRTF en caliente"
 expect_text "$OUTPUT" "[OK]: Política de planificación: RR (quantum = 2)."
-expect_text "$OUTPUT" "[OK]: Proceso 'P3' creado con PID 3"
+expect_line "$OUTPUT" "[OK]: Proceso 'P1' creado con PID 1 (ráfaga: 5, tamaño: 32 KB = 4 páginas, prioridad: 2, llegada: t=0) -> READY."
+expect_text "$OUTPUT" "[OK]: Proceso 'P3' creado con PID 3 (ráfaga: 2, tamaño: 8 KB = 1 página, prioridad: 3"
 expect_text "$OUTPUT" "RUNNING"
 expect_line "$OUTPUT" "[ERROR DE SINTAXIS]: Parámetros insuficientes."
-expect_line "$OUTPUT" "Uso correcto: create <nombre> <burst_time> [prioridad]"
+expect_line "$OUTPUT" "Uso correcto: create <nombre> <burst_time> <tam_kb> [prioridad]"
 expect_line "$OUTPUT" "[ERROR DE TIPO]: El PID debe ser un número entero positivo."
 expect_line "$OUTPUT" "[ERROR DE PARAMETRO]: Algoritmo no reconocido. Algoritmos válidos: RR, SRTF."
 expect_text "$OUTPUT" "        CONTROL BLOCK DE PROCESO (PCB) - PID: 1"
