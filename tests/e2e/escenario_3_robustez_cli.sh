@@ -11,15 +11,22 @@ source "$(dirname "$0")/lib.sh"
 # comilla de 'load "comillas sin cerrar' y abortaría con un error de sintaxis.
 IFS= read -r -d '' SCRIPT <<'EOF'
 set_speed 50
-create Largo 40 3
+create Largo 40 48 3
 start
 create
 create SoloNombre
-create X abc
-create X 2.5
-create X 0
-create X 5 9
-create X 5 2 7
+create SinTam 5
+create X abc 32
+create X 2.5 32
+create X 0 32
+create X 5 abc
+create X 5 12.5
+create X 5 0
+create X 5 -8
+create X 5 99999
+create X 999999 32
+create X 5 32 9
+create X 5 32 2 7
 pcb
 pcb abc
 pcb -1
@@ -55,6 +62,11 @@ echo "Escenario 3: robustez de la CLI con el motor en ejecución"
 expect_text "$OUTPUT" "[ERROR DE SINTAXIS]: Parámetros insuficientes."
 expect_text "$OUTPUT" "[ERROR DE TIPO]: El burst_time debe ser un número entero."
 expect_text "$OUTPUT" "[ERROR DE PARAMETRO]: El burst_time debe ser un entero mayor que 0."
+expect_text "$OUTPUT" "[ERROR DE TIPO]: El tam_kb debe ser un número entero de KB."
+expect_text "$OUTPUT" "[ERROR DE PARAMETRO]: El tam_kb debe ser un entero mayor que 0."
+expect_text "$OUTPUT" "[ERROR DE PARAMETRO]: El tam_kb no puede superar 1024 KB."
+expect_text "$OUTPUT" "[ERROR DE PARAMETRO]: El burst_time no puede superar 100000 ticks."
+expect_text "$OUTPUT" "Uso correcto: create <nombre> <burst_time> <tam_kb> [prioridad]"
 expect_text "$OUTPUT" "[ERROR DE PARAMETRO]: La prioridad debe estar entre 1 y 5."
 expect_text "$OUTPUT" "[ERROR DE SINTAXIS]: Demasiados parámetros."
 expect_text "$OUTPUT" "[ERROR DE PARAMETRO]: No existe un proceso con PID 999."
@@ -64,7 +76,10 @@ expect_text "$OUTPUT" "[ERROR DE PARAMETRO]: ms_por_tick debe estar entre 50 y 5
 expect_text "$OUTPUT" "está fuera de rango."
 expect_text "$OUTPUT" "[ERROR DE SINTAXIS]: El comando 'ps' no recibe parámetros."
 expect_text "$OUTPUT" "[ERROR DE ARCHIVO]: No se encontró el archivo 'no_existe.txt'"
-expect_text "$OUTPUT" "[ERROR DE FORMATO]: El archivo 'workloads/workload_errores.txt' tiene 6 error(es)"
+expect_text "$OUTPUT" "[ERROR DE FORMATO]: El archivo 'workloads/workload_errores.txt' tiene 10 error(es)"
+expect_text "$OUTPUT" "línea 11: se esperaban 5 campos (NOMBRE, BURST_TIME, PRIORIDAD, ARRIVAL_TIME, TAM_KB) y hay 4."
+expect_text "$OUTPUT" "línea 14: TAM_KB no puede superar 1024 KB (se recibió 99999)."
+expect_text "$OUTPUT" "Formato esperado por línea: NOMBRE, BURST_TIME, PRIORIDAD, ARRIVAL_TIME, TAM_KB"
 expect_text "$OUTPUT" "[ERROR DE SINTAXIS]: Comillas sin cerrar."
 expect_text "$OUTPUT" "[ERROR DE PARAMETRO]: El proceso PID 1 no está bloqueado"
 expect_text "$OUTPUT" "[ERROR]: Comando no reconocido: 'comando_inventado'."

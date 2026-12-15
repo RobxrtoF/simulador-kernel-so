@@ -85,7 +85,7 @@ TEST_CASE("CLI: comandos block y unblock") {
     Kernel kernel;
     std::ostringstream out;
     Cli cli(kernel, out);
-    cli.execute("create P1 3 2");
+    cli.execute("create P1 3 16 2");
     out.str("");
     cli.execute("block 1");
     CHECK(contains(out.str(), "[OK]: Proceso PID 1 bloqueado (BLOCKED)."));

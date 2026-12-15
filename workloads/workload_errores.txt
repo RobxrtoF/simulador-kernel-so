@@ -1,10 +1,14 @@
 # Archivo con errores A PROPÓSITO para demostrar la validación de `load`:
 # el simulador debe reportar cada línea inválida y no cargar ningún proceso.
-# NOMBRE, BURST_TIME, PRIORIDAD, ARRIVAL_TIME
-Job_OK, 3, 2, 0
+# NOMBRE, BURST_TIME, PRIORIDAD, ARRIVAL_TIME, TAM_KB
+Job_OK, 3, 2, 0, 32
 Job_SinLlegada, 4, 1
-Job_Texto, cuatro, 2, 1
-Job_Prioridad, 2, 9, 1
-Job Con Espacios, 2, 2, 2
-Job_Negativo, 2, 2, -1
-Job_Cero, 0, 3, 0
+Job_Texto, cuatro, 2, 1, 16
+Job_Prioridad, 2, 9, 1, 16
+Job Con Espacios, 2, 2, 2, 16
+Job_Negativo, 2, 2, -1, 16
+Job_Cero, 0, 3, 0, 16
+Job_SinTam, 3, 2, 0
+Job_TamCero, 3, 2, 0, 0
+Job_TamTexto, 3, 2, 0, grande
+Job_TamEnorme, 3, 2, 0, 99999

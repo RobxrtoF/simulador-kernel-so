@@ -26,6 +26,7 @@
 #include <pthread.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -66,13 +67,20 @@ public:
 
     // ===================== API usada por el Hilo CLI =====================
 
-    /// Crea un proceso que llega en el instante actual (NUEVO -> LISTO). Devuelve una copia del PCB.
-    PCB createProcess(const std::string& name, long burst, int priority);
+    /**
+     * @brief Crea un proceso que llega en el instante actual (NUEVO -> LISTO).
+     *
+     * Además del PCB, registra en la MMU la tabla de páginas del proceso y su
+     * secuencia de referencias. Devuelve una copia del PCB.
+     * @param sizeKb Tamaño del proceso en KB (tam_kb).
+     */
+    PCB createProcess(const std::string& name, long burst, int priority, int sizeKb = kDefaultProcessSizeKb);
     /**
      * @brief Inserta en bloque los procesos de un archivo de traza.
      *
      * Las llegadas son relativas al instante de la carga: un proceso con
-     * ARRIVAL_TIME = a llega en baseTick + a. Devuelve copias de los PCB creados.
+     * ARRIVAL_TIME = a llega en baseTick + a. Cada proceso queda registrado en
+     * la MMU con su TAM_KB. Devuelve copias de los PCB creados.
      */
     std::vector<PCB> loadProcesses(const std::vector<ProcessSpec>& specs, long& baseTick);
     /// Pasa un proceso LISTO o en EJECUCIÓN a BLOQUEADO.
