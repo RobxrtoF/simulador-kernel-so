@@ -24,6 +24,7 @@
 #include "batch_loader.hpp"
 #include "gantt.hpp"
 #include "gui.hpp"
+#include "memory_config.hpp"
 #include "metrics.hpp"
 #include "parser.hpp"
 #include "report.hpp"
@@ -45,6 +46,12 @@ std::string toUpper(std::string text) {
     return text;
 }
 
+/// "4 páginas" o "1 página": las páginas lógicas de un proceso de `sizeKb` KB.
+std::string pageCountText(int sizeKb) {
+    const int pages = pagesForSize(sizeKb);
+    return std::to_string(pages) + (pages == 1 ? " página" : " páginas");
+}
+
 }  // namespace
 
 // ============================== Hilo CLI ==============================
@@ -63,10 +70,11 @@ void* cliThreadMain(void* arg) {
 
 const std::vector<Cli::Command>& Cli::commands() {
     static const std::vector<Command> table = {
-        {"create", 2, 3, "create <nombre> <burst_time> [prioridad]",
-         "Crea un proceso (prioridad 1-5, defecto 3) y lo ingresa a LISTOS.", "create P1 5 2", &Cli::cmdCreate},
+        {"create", 3, 4, "create <nombre> <burst_time> <tam_kb> [prioridad]",
+         "Crea un proceso de tam_kb KB (prioridad 1-5, defecto 3) y lo ingresa a LISTOS.", "create P1 5 32 2",
+         &Cli::cmdCreate},
         {"load", 1, 1, "load <archivo>",
-         "Carga por lotes una traza: NOMBRE, BURST_TIME, PRIORIDAD, ARRIVAL_TIME.", "load workload_test.txt",
+         "Carga por lotes una traza: NOMBRE, BURST_TIME, PRIORIDAD, ARRIVAL_TIME, TAM_KB.", "load prueba_mem.txt",
          &Cli::cmdLoad},
         {"ps", 0, 0, "ps", "Tabla con el estado actual de todos los procesos.", nullptr, &Cli::cmdPs},
         {"pcb", 1, 1, "pcb <PID>", "Detalle del Process Control Block de un proceso.", "pcb 1", &Cli::cmdPcb},
@@ -110,8 +118,8 @@ void Cli::printBanner() {
     const SystemSnapshot snap = kernel_.snapshot();
     const std::string line(58, '=');
     out_ << line << '\n'
-         << "   SIMULADOR DE KERNEL - Shell & Scheduling Engine\n"
-         << "   Proyecto Sistemas Operativos - Fase I (UCAB)\n"
+         << "   SIMULADOR DE KERNEL - Shell, Scheduling Engine & MMU\n"
+         << "   Proyecto Sistemas Operativos - Fase II (UCAB)\n"
          << line << '\n'
          << "Política: " << snap.policy << " | Reloj: " << snap.msPerTick << " ms/tick (en pausa)\n"
          << "Escriba 'help' para ver los comandos disponibles.\n\n";
@@ -225,10 +233,26 @@ void Cli::cmdCreate(const Args& args) {
         out_ << "[ERROR DE PARAMETRO]: El burst_time debe ser un entero mayor que 0.\n";
         return;
     }
+    if (burst > kMaxBurstTicks) {
+        // La secuencia de referencias guarda una página por cada tick de ráfaga.
+        out_ << "[ERROR DE PARAMETRO]: El burst_time no puede superar " << kMaxBurstTicks << " ticks.\n";
+        return;
+    }
+
+    long sizeKb = 0;
+    if (!readInteger(args[2], "El tam_kb debe ser un número entero de KB.", sizeKb)) return;
+    if (sizeKb <= 0) {
+        out_ << "[ERROR DE PARAMETRO]: El tam_kb debe ser un entero mayor que 0.\n";
+        return;
+    }
+    if (sizeKb > kMaxProcessSizeKb) {
+        out_ << "[ERROR DE PARAMETRO]: El tam_kb no puede superar " << kMaxProcessSizeKb << " KB.\n";
+        return;
+    }
 
     long priority = kDefaultPriority;
-    if (args.size() == 3) {
-        if (!readInteger(args[2], "La prioridad debe ser un número entero.", priority)) return;
+    if (args.size() == 4) {
+        if (!readInteger(args[3], "La prioridad debe ser un número entero.", priority)) return;
         if (priority < kMinPriority || priority > kMaxPriority) {
             out_ << "[ERROR DE PARAMETRO]: La prioridad debe estar entre " << kMinPriority << " y "
                  << kMaxPriority << ".\n";
@@ -236,14 +260,16 @@ void Cli::cmdCreate(const Args& args) {
         }
     }
 
-    const PCB pcb = kernel_.createProcess(name, burst, static_cast<int>(priority));
+    // El Kernel crea el PCB y, con el mismo PID, la entrada del proceso en la MMU.
+    const PCB pcb = kernel_.createProcess(name, burst, static_cast<int>(priority), static_cast<int>(sizeKb));
     out_ << "[OK]: Proceso '" << pcb.name << "' creado con PID " << pcb.pid << " (ráfaga: " << pcb.burstTotal
+         << ", tamaño: " << sizeKb << " KB = " << pageCountText(static_cast<int>(sizeKb))
          << ", prioridad: " << pcb.priority << ", llegada: t=" << pcb.arrivalTime << ") -> "
          << stateName(pcb.state) << ".\n";
 }
 
 void Cli::cmdLoad(const Args& args) {
-    // `load workload_test.txt` (como en el enunciado) también busca en workloads/.
+    // `load prueba_mem.txt` (como en el enunciado) también busca en workloads/.
     const std::string path = resolveWorkloadPath(args[0]);
     if (path != args[0]) {
         out_ << "[INFO]: '" << args[0] << "' no está en el directorio actual; se usa '" << path << "'.\n";
@@ -260,7 +286,7 @@ void Cli::cmdLoad(const Args& args) {
         const std::size_t shown = std::min<std::size_t>(result.errors.size(), 10);
         for (std::size_t i = 0; i < shown; ++i) out_ << "  - " << result.errors[i] << '\n';
         if (result.errors.size() > shown) out_ << "  ... y " << (result.errors.size() - shown) << " más.\n";
-        out_ << "Formato esperado por línea: NOMBRE, BURST_TIME, PRIORIDAD, ARRIVAL_TIME\n";
+        out_ << "Formato esperado por línea: " << kWorkloadColumns << '\n';
         return;
     }
 
@@ -271,10 +297,14 @@ void Cli::cmdLoad(const Args& args) {
 
     out_ << "[OK]: " << created.size() << " proceso(s) cargado(s) desde '" << path
          << "' (llegadas relativas a t=" << baseTick << "):\n";
-    for (const PCB& pcb : created) {
+    for (std::size_t i = 0; i < created.size(); ++i) {
+        const PCB& pcb = created[i];
+        // El tamaño no está en el PCB (es dato de la MMU): se toma de la línea de la traza.
+        const int sizeKb = result.processes[i].sizeKb;
         out_ << "  PID " << padRight(std::to_string(pcb.pid), 3) << ' ' << padRight(pcb.name, nameWidth)
              << "  ráfaga=" << pcb.burstTotal << "  prioridad=" << pcb.priority << "  llegada=t"
-             << pcb.arrivalTime << "  -> " << stateName(pcb.state) << '\n';
+             << pcb.arrivalTime << "  tamaño=" << sizeKb << " KB (" << pageCountText(sizeKb) << ")  -> "
+             << stateName(pcb.state) << '\n';
     }
 }
 
@@ -442,7 +472,8 @@ void Cli::cmdHelp(const Args&) {
     out_ << "Notas:\n"
          << "  - El tiempo se mide en ticks del reloj simulado (no en tiempo real).\n"
          << "  - Prioridad: 1 = más alta, 5 = más baja.\n"
-         << "  - Archivo de traza: una línea por proceso, campos separados por coma;\n"
+         << "  - tam_kb: tamaño del proceso en KB; ocupa ceil(tam_kb / " << kPageSizeKb << ") páginas lógicas.\n"
+         << "  - Archivo de traza: una línea por proceso, cinco campos separados por coma;\n"
          << "    las líneas que empiezan con # son comentarios.\n"
          << "  - Errores de sintaxis o de tipo no detienen la simulación.\n";
 }

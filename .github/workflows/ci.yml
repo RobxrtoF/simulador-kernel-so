@@ -73,7 +73,7 @@ jobs:
       # Robustez: sin entorno gráfico, gui informa el error y la shell sigue.
       - name: Sin pantalla, el comando gui no tumba la shell
         run: |
-          salida=$(printf 'gui\ncreate P1 2\nps\nexit\n' | env -u DISPLAY -u WAYLAND_DISPLAY build-gui/simulador 2>&1)
+          salida=$(printf 'gui\ncreate P1 2 16\nps\nexit\n' | env -u DISPLAY -u WAYLAND_DISPLAY build-gui/simulador 2>&1)
           echo "$salida"
           grep -Fq "[ERROR]: No se pudo abrir la ventana gráfica" <<<"$salida"
           grep -Fq "[OK]: Proceso 'P1' creado con PID 1" <<<"$salida"

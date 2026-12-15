@@ -771,8 +771,8 @@ private:
             const float centerX = rect.x + rect.width / 2.0f;
             const float centerY = view.y + view.height / 2.0f;
             textCentered("Todavía no hay procesos", centerX, centerY - 20.0f, 15, kMuted, Weight::SemiBold);
-            textCentered("Créelos en la consola con  create <nombre> <burst> [prioridad]  o  load <archivo>", centerX,
-                         centerY + 4.0f, 13, kFaint);
+            textCentered("Créelos en la consola con  create <nombre> <burst> <tam_kb> [prioridad]  o  load <archivo>",
+                         centerX, centerY + 4.0f, 13, kFaint);
             return;
         }
 

@@ -1,0 +1,8 @@
+# Escenario 2 de la Fase II: carga en lote y reemplazo LRU.
+#   set_repl LRU, set_sched SRTF, load prueba_mem.txt, start
+# Job_Alpha (40 KB = 5 páginas) y Job_Gamma (32 KB = 4 páginas) superan su
+# conjunto residente de 3 marcos, así que provocan reemplazos.
+# NOMBRE, BURST, PRIORIDAD, ARRIVAL, TAM_KB
+Job_Alpha, 6, 1, 0, 40
+Job_Beta, 4, 2, 1, 24
+Job_Gamma, 5, 1, 2, 32

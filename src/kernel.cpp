@@ -43,9 +43,9 @@ Kernel::~Kernel() {
 
 // ============================ API del Hilo CLI ============================
 
-PCB Kernel::createProcess(const std::string& name, long burst, int priority) {
+PCB Kernel::createProcess(const std::string& name, long burst, int priority, int sizeKb) {
     MutexGuard lock(mutex_);
-    const PCB created = sim_.createProcess(name, burst, priority);
+    const PCB created = sim_.createProcess(name, burst, priority, sizeKb);
     pthread_cond_signal(&wakeEngine_);  // si el motor esperaba trabajo, ya lo hay
     return created;
 }
@@ -56,7 +56,8 @@ std::vector<PCB> Kernel::loadProcesses(const std::vector<ProcessSpec>& specs, lo
     std::vector<int> pids;
     pids.reserve(specs.size());
     for (const ProcessSpec& spec : specs) {
-        pids.push_back(sim_.addProcess(spec.name, spec.burst, spec.priority, baseTick + spec.arrival).pid);
+        pids.push_back(
+            sim_.addProcess(spec.name, spec.burst, spec.priority, baseTick + spec.arrival, spec.sizeKb).pid);
     }
     sim_.admitArrivals();  // los que llegan "ahora" pasan a LISTO de inmediato
 
@@ -92,6 +93,11 @@ void Kernel::setAging(int ticks) {
 void Kernel::setSpeed(int msPerTick) {
     MutexGuard lock(mutex_);
     msPerTick_ = std::max(1, msPerTick);
+}
+
+void Kernel::seedReferences(std::uint32_t seed) {
+    MutexGuard lock(mutex_);
+    sim_.seedReferences(seed);
 }
 
 bool Kernel::start() {
