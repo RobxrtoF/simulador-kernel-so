@@ -78,6 +78,12 @@ std::string renderProcessTable(const SystemSnapshot& snapshot) {
         }
     }
     out << '\n';
+
+    // Memoria principal en una línea; el detalle está en mem, pagetable y pagefaults.
+    const long usedFrames = std::count_if(snapshot.frames.begin(), snapshot.frames.end(),
+                                          [](const Frame& frame) { return !frame.isFree(); });
+    out << "Memoria: " << usedFrames << " / " << kFrameCount << " marcos ocupados | Reemplazo: "
+        << replacementName(snapshot.replacement) << " | Fallos de página: " << snapshot.memoryStats.faults << '\n';
     return out.str();
 }
 
