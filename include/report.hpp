@@ -22,7 +22,8 @@ namespace sim {
  *   -----------------------------------------------------------------
  *   1       Proceso_A       RUNNING       3s                2
  * @endcode
- * seguida de una línea con el reloj, la política, el estado del motor y la cola de LISTOS.
+ * seguida del reloj, la política, el estado del motor, la cola de LISTOS y un
+ * resumen de la memoria principal en una línea.
  */
 std::string renderProcessTable(const SystemSnapshot& snapshot);
 

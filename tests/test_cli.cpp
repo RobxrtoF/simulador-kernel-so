@@ -60,7 +60,12 @@ TEST_CASE("CLI: mensajes de error exactos del enunciado") {
              "[ERROR DE SINTAXIS]: Parámetros insuficientes.\n"
              "Uso correcto: create <nombre> <burst_time> <tam_kb> [prioridad]\n");
     CHECK_EQ(shell.run("pcb abc"), "[ERROR DE TIPO]: El PID debe ser un número entero positivo.\n");
+    // La primera línea es la del enunciado de la Fase I. Desde la Fase II, FIFO es un
+    // algoritmo de reemplazo de páginas, así que además se sugiere el comando correcto.
     CHECK_EQ(shell.run("set_sched FIFO"),
+             "[ERROR DE PARAMETRO]: Algoritmo no reconocido. Algoritmos válidos: RR, SRTF.\n"
+             "Sugerencia: FIFO es un algoritmo de reemplazo de páginas; use 'set_repl FIFO'.\n");
+    CHECK_EQ(shell.run("set_sched PRIORIDAD"),
              "[ERROR DE PARAMETRO]: Algoritmo no reconocido. Algoritmos válidos: RR, SRTF.\n");
 }
 
@@ -244,17 +249,19 @@ TEST_CASE("CLI: help muestra un ejemplo de uso para cada comando con parámetros
     const char* const examples[] = {"Ej.: create P1 5 32 2",
                                     "Ej.: load prueba_mem.txt",
                                     "Ej.: pcb 1",
+                                    "Ej.: pagetable 1",
                                     "Ej.: set_sched RR 2  o  set_sched SRTF",
+                                    "Ej.: set_repl LRU",
                                     "Ej.: set_aging 2",
                                     "Ej.: set_speed 500",
                                     "Ej.: block 1",
                                     "Ej.: unblock 1"};
     for (const char* example : examples) CHECK(contains(help, example));
 
-    // Solo los 8 comandos con parámetros llevan ejemplo; ps, start, gantt, etc. no lo necesitan.
+    // Solo los 10 comandos con parámetros llevan ejemplo; ps, mem, start, gantt, etc. no lo necesitan.
     std::size_t count = 0;
     for (std::size_t pos = help.find("Ej.: "); pos != std::string::npos; pos = help.find("Ej.: ", pos + 1)) ++count;
-    CHECK_EQ(count, static_cast<std::size_t>(8));
+    CHECK_EQ(count, static_cast<std::size_t>(10));
 }
 
 TEST_CASE("CLI: los ejemplos de help se pueden copiar tal cual (sin errores de sintaxis ni de tipo)") {
@@ -277,6 +284,6 @@ TEST_CASE("CLI: los ejemplos de help se pueden copiar tal cual (sin errores de s
             rest = rest.substr(sep + 5);
         }
     }
-    // Se ejecutan en orden: create P1 5 32 2 crea el PID 1 que usan pcb, block y unblock.
-    CHECK_EQ(executed, static_cast<std::size_t>(9));
+    // Se ejecutan en orden: create P1 5 32 2 crea el PID 1 que usan pcb, pagetable, block y unblock.
+    CHECK_EQ(executed, static_cast<std::size_t>(11));
 }
