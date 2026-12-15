@@ -62,6 +62,15 @@ struct Frame {
 /// La memoria principal: kFrameCount marcos, numerados desde 0.
 using FrameTable = std::array<Frame, kFrameCount>;
 
+/// Marcas de tiempo de la página que ocupa un marco (kNoTick si el marco está FREE).
+struct FrameTimes {
+    long loadTick = kNoTick;     ///< Tick en que la página entró al marco: lo que mira FIFO.
+    long lastUseTick = kNoTick;  ///< Tick de su última referencia: lo que mira LRU.
+};
+
+/// Las marcas de tiempo de los kFrameCount marcos, en el mismo orden que FrameTable.
+using FrameTimesTable = std::array<FrameTimes, kFrameCount>;
+
 /**
  * @brief Entrada de la MMU para un proceso, vinculada a él por su PID.
  *
@@ -201,6 +210,8 @@ public:
     // --------------------------------------------------------------- consultas
     /// Mapa físico de la RAM (comando `mem`).
     const FrameTable& frames() const { return frames_; }
+    /// Tick de carga y de último uso de la página de cada marco (para mostrarlos junto al mapa).
+    FrameTimesTable frameTimes() const;
     /// Marcos ocupados en este instante.
     int usedFrames() const;
     /// Cantidad de procesos registrados.

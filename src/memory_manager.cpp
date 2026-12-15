@@ -217,6 +217,17 @@ int MemoryManager::release(int pid) {
 
 // ------------------------------------------------------------------ consultas
 
+FrameTimesTable MemoryManager::frameTimes() const {
+    FrameTimesTable times{};
+    for (std::size_t index = 0; index < frames_.size(); ++index) {
+        const Frame& frame = frames_[index];
+        if (frame.isFree()) continue;
+        const PageTableEntry& entry = processes_.at(frame.pid).pageTable.entry(frame.page);
+        times[index] = FrameTimes{entry.loadTick, entry.lastUseTick};
+    }
+    return times;
+}
+
 int MemoryManager::usedFrames() const {
     int used = 0;
     for (const Frame& frame : frames_) {

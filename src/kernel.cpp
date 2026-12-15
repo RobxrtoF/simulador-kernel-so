@@ -172,13 +172,19 @@ MemorySnapshot Kernel::memorySnapshot(std::size_t maxEvents) const {
     MemorySnapshot snap;
     snap.replacement = mmu.policy();
     snap.frames = mmu.frames();
+    snap.frameTimes = mmu.frameTimes();
     snap.stats = mmu.stats();
     // Solo se copian las referencias pedidas, empezando por la más reciente.
     const std::deque<MemoryEvent>& events = mmu.events();
     const std::size_t count = std::min(maxEvents, events.size());
     snap.events.assign(events.end() - static_cast<std::ptrdiff_t>(count), events.end());
     snap.omittedEvents = mmu.stats().references - static_cast<long>(count);
-    for (const PCB* pcb : sim_.table().all()) snap.names.emplace(pcb->pid, pcb->name);
+    for (const PCB* pcb : sim_.table().all()) {
+        snap.names.emplace(pcb->pid, pcb->name);
+        if (const ProcessMemory* memory = mmu.find(pcb->pid)) {
+            snap.pageCounts.emplace(pcb->pid, memory->pageTable.pageCount());
+        }
+    }
     return snap;
 }
 
