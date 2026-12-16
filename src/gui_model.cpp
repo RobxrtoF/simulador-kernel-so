@@ -136,5 +136,72 @@ std::string ellipsize(const std::string& text, double maxWidth,
     return measure(kEllipsis) <= maxWidth ? kEllipsis : std::string();
 }
 
+// ---------------------------------------------------------------- memoria
+
+MemoryEventText describeMemoryEvent(const MemoryEvent& event) {
+    const std::string frame = std::to_string(event.frame);
+    switch (event.outcome) {
+        case AccessOutcome::Hit:
+            return {MemoryEventKind::Hit, "HIT", "Ya estaba en el marco " + frame};
+        case AccessOutcome::Loaded:
+            return {MemoryEventKind::Fault, "FAULT", "Entra al marco " + frame + ", que estaba FREE"};
+        case AccessOutcome::Replaced:
+            break;
+    }
+    const bool global = event.cause == ReplacementCause::RamFullGlobal;
+    std::string detail = "Sale la página " + std::to_string(event.victimPage);
+    if (global) detail += " del PID " + std::to_string(event.victimPid);
+    detail += " del marco " + frame;
+    detail += event.cause == ReplacementCause::QuotaFull ? " (cuota llena)" : " (RAM llena)";
+    return {MemoryEventKind::Replacement,
+            std::string(global ? "GLOBAL " : "REEMPLAZO ") + replacementName(event.algorithm), detail};
+}
+
+int residentFrames(const FrameTable& frames, int pid) {
+    return static_cast<int>(
+        std::count_if(frames.begin(), frames.end(), [pid](const Frame& frame) { return frame.pid == pid; }));
+}
+
+int nextVictimFrame(const FrameTable& frames, const FrameTimesTable& times, int pid, ReplacementKind kind,
+                    int pageCount) {
+    const int resident = residentFrames(frames, pid);
+    if (resident >= pageCount) return kNoFrame;  // todas sus páginas están en RAM: no habrá fallo
+    const bool ramFull =
+        std::none_of(frames.begin(), frames.end(), [](const Frame& frame) { return frame.isFree(); });
+    // Con cuota disponible y algún marco FREE el próximo fallo no expulsa a nadie; sin páginas
+    // residentes el reemplazo sería global y la víctima no pertenece a este proceso.
+    if (resident == 0 || (resident < kResidentSetLimit && !ramFull)) return kNoFrame;
+    int victim = kNoFrame;
+    long oldest = 0;
+    for (int index = 0; index < kFrameCount; ++index) {
+        const std::size_t i = static_cast<std::size_t>(index);
+        if (frames[i].pid != pid) continue;
+        const long key = kind == ReplacementKind::FIFO ? times[i].loadTick : times[i].lastUseTick;
+        if (victim == kNoFrame || key < oldest) {
+            victim = index;
+            oldest = key;
+        }
+    }
+    return victim;
+}
+
+double eventGlow(double visualClock, long eventTick) {
+    const double elapsed = visualClock - static_cast<double>(eventTick - 1);  // 0 al ocurrir, 1 al acabar el tick
+    return std::clamp(1.0 - elapsed, 0.0, 1.0);
+}
+
+std::size_t referenceWindowStart(std::size_t total, std::size_t cursor, std::size_t capacity) {
+    if (capacity == 0 || total <= capacity) return 0;
+    const std::size_t context = capacity / 3;  // referencias ya resueltas que se dejan a la vista
+    const std::size_t wanted = cursor > context ? cursor - context : 0;
+    return std::min(wanted, total - capacity);
+}
+
+std::string formatPercent(double value) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof buffer, "%.1f%%", value);
+    return buffer;
+}
+
 }  // namespace gui
 }  // namespace sim

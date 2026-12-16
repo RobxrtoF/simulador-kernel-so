@@ -7,7 +7,7 @@ digraph modulos {
   main   [label="main.cpp\ncrea hilos", fillcolor="#FFFFFF"];
   cli    [label="cli\nshell, validación", fillcolor="#E3F0FB", color="#2F6EA5"];
   gui    [label="gui + gui_model\nventana raylib (bonus)", fillcolor="#EFE8FA", color="#6B4FA5"];
-  report [label="report\nformato ps / pcb", fillcolor="#E3F0FB", color="#2F6EA5"];
+  report [label="report + memory_report\nformato ps / pcb · mem / pagetable / pagefaults", fillcolor="#E3F0FB", color="#2F6EA5"];
   engine [label="engine\nbucle del motor", fillcolor="#FDF0E1", color="#C27A1B"];
   kernel [label="kernel + sync\nmutex, cond, snapshot", fillcolor="#FBE3E3", color="#B03A3A"];
   simu   [label="simulation\nreloj, cola LISTOS, step()", fillcolor="#EAF5EA", color="#3C8D40"];
@@ -15,6 +15,8 @@ digraph modulos {
   gantt  [label="gantt\nhistorial", fillcolor="#EAF5EA", color="#3C8D40"];
   metrics[label="metrics\nWT, TAT, RT, CPU", fillcolor="#EAF5EA", color="#3C8D40"];
   table  [label="process_table + pcb\nPCB y estados", fillcolor="#EAF5EA", color="#3C8D40"];
+  mmu    [label="memory_manager + page_table\nmarcos de RAM, tablas de páginas, FIFO · LRU", fillcolor="#FFF6D6", color="#A8840C"];
+  memcfg [label="memory_config\n64 KB · 8 KB · 3 marcos", fillcolor="#FFF6D6", color="#A8840C"];
   batch  [label="batch_loader\ntrazas (load)"];
   parser [label="parser\ntokens, enteros"];
 
@@ -24,6 +26,7 @@ digraph modulos {
   report -> kernel;
   engine -> kernel;
   kernel -> simu;
-  simu -> policy; simu -> gantt; simu -> metrics; simu -> table;
+  simu -> policy; simu -> gantt; simu -> metrics; simu -> table; simu -> mmu;
+  mmu -> memcfg;
   policy -> table; batch -> parser;
 }

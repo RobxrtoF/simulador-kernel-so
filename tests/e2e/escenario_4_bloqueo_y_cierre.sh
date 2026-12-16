@@ -8,8 +8,8 @@ source "$(dirname "$0")/lib.sh"
 OUTPUT=$(run_session "$BIN" <<'EOF'
 set_sched RR 2
 set_speed 400
-create P1 4 3
-create P2 2 3
+create P1 4 24 3
+create P2 2 16 3
 start
 @sleep 0.2
 pause

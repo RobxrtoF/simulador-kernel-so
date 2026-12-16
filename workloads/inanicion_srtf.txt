@@ -9,13 +9,13 @@
 #   Gantt: [0-2s: Corto_1] -> ... -> [6-8s: Corto_4] -> [8-14s: Largo] -> ...
 #
 # El cálculo a mano de ambos diagramas está en el README.
-# NOMBRE, BURST_TIME, PRIORIDAD, ARRIVAL_TIME
-Largo, 6, 3, 0
-Corto_1, 2, 3, 0
-Corto_2, 2, 3, 2
-Corto_3, 2, 3, 4
-Corto_4, 2, 3, 6
-Corto_5, 2, 3, 8
-Corto_6, 2, 3, 10
-Corto_7, 2, 3, 12
-Corto_8, 2, 3, 14
+# NOMBRE, BURST_TIME, PRIORIDAD, ARRIVAL_TIME, TAM_KB
+Largo, 6, 3, 0, 48
+Corto_1, 2, 3, 0, 16
+Corto_2, 2, 3, 2, 16
+Corto_3, 2, 3, 4, 16
+Corto_4, 2, 3, 6, 16
+Corto_5, 2, 3, 8, 16
+Corto_6, 2, 3, 10, 16
+Corto_7, 2, 3, 12, 16
+Corto_8, 2, 3, 14, 16

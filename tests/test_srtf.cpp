@@ -30,7 +30,9 @@ bool near(double actual, double expected) { return std::fabs(actual - expected) 
 bool loadWorkload(Simulation& sim, const std::string& path) {
     const LoadResult trace = parseWorkloadFile(path);
     if (!trace.ok()) return false;
-    for (const ProcessSpec& spec : trace.processes) sim.addProcess(spec.name, spec.burst, spec.priority, spec.arrival);
+    for (const ProcessSpec& spec : trace.processes) {
+        sim.addProcess(spec.name, spec.burst, spec.priority, spec.arrival, spec.sizeKb);
+    }
     sim.admitArrivals();
     return true;
 }

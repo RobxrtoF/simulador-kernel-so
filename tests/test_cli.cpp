@@ -58,33 +58,71 @@ TEST_CASE("CLI: mensajes de error exactos del enunciado") {
     TestShell shell;
     CHECK_EQ(shell.run("create Proceso_A"),
              "[ERROR DE SINTAXIS]: Parámetros insuficientes.\n"
-             "Uso correcto: create <nombre> <burst_time> [prioridad]\n");
+             "Uso correcto: create <nombre> <burst_time> <tam_kb> [prioridad]\n");
     CHECK_EQ(shell.run("pcb abc"), "[ERROR DE TIPO]: El PID debe ser un número entero positivo.\n");
+    // La primera línea es la del enunciado de la Fase I. Desde la Fase II, FIFO es un
+    // algoritmo de reemplazo de páginas, así que además se sugiere el comando correcto.
     CHECK_EQ(shell.run("set_sched FIFO"),
+             "[ERROR DE PARAMETRO]: Algoritmo no reconocido. Algoritmos válidos: RR, SRTF.\n"
+             "Sugerencia: FIFO es un algoritmo de reemplazo de páginas; use 'set_repl FIFO'.\n");
+    CHECK_EQ(shell.run("set_sched PRIORIDAD"),
              "[ERROR DE PARAMETRO]: Algoritmo no reconocido. Algoritmos válidos: RR, SRTF.\n");
 }
 
 TEST_CASE("CLI: validación de create (tipos, rangos y cantidad de parámetros)") {
     TestShell shell;
     CHECK(contains(shell.run("create BadProcess"), "[ERROR DE SINTAXIS]: Parámetros insuficientes."));
-    CHECK(contains(shell.run("create P1 abc"), "[ERROR DE TIPO]: El burst_time debe ser un número entero."));
-    CHECK(contains(shell.run("create P1 2.5"), "[ERROR DE TIPO]"));
-    CHECK(contains(shell.run("create P1 0"), "[ERROR DE PARAMETRO]: El burst_time debe ser un entero mayor que 0."));
-    CHECK(contains(shell.run("create P1 -3"), "[ERROR DE PARAMETRO]"));
-    CHECK(contains(shell.run("create P1 5 x"), "[ERROR DE TIPO]: La prioridad debe ser un número entero."));
-    CHECK(contains(shell.run("create P1 5 0"), "[ERROR DE PARAMETRO]: La prioridad debe estar entre 1 y 5."));
-    CHECK(contains(shell.run("create P1 5 6"), "[ERROR DE PARAMETRO]: La prioridad debe estar entre 1 y 5."));
-    CHECK(contains(shell.run("create P1 5 2 9"), "[ERROR DE SINTAXIS]: Demasiados parámetros."));
-    CHECK(contains(shell.run("create \"con espacio\" 5"), "El nombre no puede contener espacios."));
-    CHECK(contains(shell.run("create P1 99999999999"), "fuera de rango"));
+    CHECK(contains(shell.run("create P1 abc 32"), "[ERROR DE TIPO]: El burst_time debe ser un número entero."));
+    CHECK(contains(shell.run("create P1 2.5 32"), "[ERROR DE TIPO]"));
+    CHECK(contains(shell.run("create P1 0 32"), "[ERROR DE PARAMETRO]: El burst_time debe ser un entero mayor que 0."));
+    CHECK(contains(shell.run("create P1 -3 32"), "[ERROR DE PARAMETRO]"));
+    CHECK(contains(shell.run("create P1 5 32 x"), "[ERROR DE TIPO]: La prioridad debe ser un número entero."));
+    CHECK(contains(shell.run("create P1 5 32 0"), "[ERROR DE PARAMETRO]: La prioridad debe estar entre 1 y 5."));
+    CHECK(contains(shell.run("create P1 5 32 6"), "[ERROR DE PARAMETRO]: La prioridad debe estar entre 1 y 5."));
+    CHECK(contains(shell.run("create P1 5 32 2 9"), "[ERROR DE SINTAXIS]: Demasiados parámetros."));
+    CHECK(contains(shell.run("create \"con espacio\" 5 32"), "El nombre no puede contener espacios."));
+    CHECK(contains(shell.run("create P1 99999999999 32"), "fuera de rango"));
     CHECK(shell.kernel.snapshot().processes.empty());  // ningún intento inválido creó procesos
+}
+
+TEST_CASE("CLI: create exige tam_kb y lo valida (Fase II)") {
+    TestShell shell;
+    // Con la sintaxis de la Fase I (sin tam_kb) faltan parámetros: tam_kb es obligatorio.
+    CHECK_EQ(shell.run("create P1 5"),
+             "[ERROR DE SINTAXIS]: Parámetros insuficientes.\n"
+             "Uso correcto: create <nombre> <burst_time> <tam_kb> [prioridad]\n");
+    CHECK_EQ(shell.run("create P1 5 abc"), "[ERROR DE TIPO]: El tam_kb debe ser un número entero de KB.\n");
+    CHECK_EQ(shell.run("create P1 5 12.5"), "[ERROR DE TIPO]: El tam_kb debe ser un número entero de KB.\n");
+    CHECK_EQ(shell.run("create P1 5 0"), "[ERROR DE PARAMETRO]: El tam_kb debe ser un entero mayor que 0.\n");
+    CHECK_EQ(shell.run("create P1 5 -8"), "[ERROR DE PARAMETRO]: El tam_kb debe ser un entero mayor que 0.\n");
+    CHECK_EQ(shell.run("create P1 5 1025"), "[ERROR DE PARAMETRO]: El tam_kb no puede superar 1024 KB.\n");
+    CHECK(contains(shell.run("create P1 5 99999999999"), "fuera de rango"));
+    CHECK_EQ(shell.run("create P1 100001 32"),
+             "[ERROR DE PARAMETRO]: El burst_time no puede superar 100000 ticks.\n");
+    CHECK(shell.kernel.snapshot().processes.empty());
+
+    // Los límites exactos sí se aceptan.
+    CHECK(contains(shell.run("create Minimo 1 1"), "tamaño: 1 KB = 1 página"));
+    CHECK(contains(shell.run("create Maximo 100000 1024"), "ráfaga: 100000, tamaño: 1024 KB = 128 páginas"));
+    CHECK_EQ(shell.kernel.snapshot().processes.size(), static_cast<std::size_t>(2));
+}
+
+TEST_CASE("CLI: create calcula las páginas como ceil(tam_kb / 8)") {
+    TestShell shell;
+    CHECK(contains(shell.run("create A 2 8"), "tamaño: 8 KB = 1 página,"));
+    CHECK(contains(shell.run("create B 2 9"), "tamaño: 9 KB = 2 páginas,"));
+    CHECK(contains(shell.run("create C 2 16"), "tamaño: 16 KB = 2 páginas,"));
+    CHECK(contains(shell.run("create D 2 17"), "tamaño: 17 KB = 3 páginas,"));
+    CHECK(contains(shell.run("create E 2 64"), "tamaño: 64 KB = 8 páginas,"));
+    CHECK(contains(shell.run("create F 2 100"), "tamaño: 100 KB = 13 páginas,"));
 }
 
 TEST_CASE("CLI: create válido asigna PID autoincremental y prioridad por defecto 3") {
     TestShell shell;
-    CHECK_EQ(shell.run("create P1 5 2"),
-             "[OK]: Proceso 'P1' creado con PID 1 (ráfaga: 5, prioridad: 2, llegada: t=0) -> READY.\n");
-    CHECK(contains(shell.run("create P2 3"), "PID 2 (ráfaga: 3, prioridad: 3"));
+    CHECK_EQ(shell.run("create P1 5 32 2"),
+             "[OK]: Proceso 'P1' creado con PID 1 (ráfaga: 5, tamaño: 32 KB = 4 páginas, prioridad: 2, "
+             "llegada: t=0) -> READY.\n");
+    CHECK(contains(shell.run("create P2 3 16"), "PID 2 (ráfaga: 3, tamaño: 16 KB = 2 páginas, prioridad: 3"));
 }
 
 TEST_CASE("CLI: comandos sin parámetros rechazan argumentos adicionales") {
@@ -134,8 +172,8 @@ TEST_CASE("CLI: comandos desconocidos, comillas sin cerrar y líneas vacías") {
 
 TEST_CASE("CLI: formato de ps y pcb antes de iniciar el motor") {
     TestShell shell;
-    shell.run("create Proceso_A 5 2");
-    shell.run("create Proceso_B 3 1");
+    shell.run("create Proceso_A 5 32 2");
+    shell.run("create Proceso_B 3 16 1");
     const std::string ps = shell.run("ps");
     // Líneas exactas del formato de la sección 5 del enunciado (62 columnas).
     CHECK(contains(ps, "PID    NOMBRE         ESTADO       BURST RESTANTE    PRIORIDAD\n"
@@ -162,8 +200,8 @@ TEST_CASE("CLI: formato de ps y pcb antes de iniciar el motor") {
 
 TEST_CASE("CLI: en ps la columna NOMBRE crece con nombres largos sin perder la alineación") {
     TestShell shell;
-    shell.run("create Compilador_Principal 4 1");  // 20 caracteres: la columna pasa de 15 a 22
-    shell.run("create P2 2");
+    shell.run("create Compilador_Principal 4 32 1");  // 20 caracteres: la columna pasa de 15 a 22
+    shell.run("create P2 2 16");
     const std::string ps = shell.run("ps");
     CHECK(contains(ps, "PID    NOMBRE                ESTADO       BURST RESTANTE    PRIORIDAD\n"));
     CHECK(contains(ps, "1      Compilador_Principal  READY        4s                1\n"));
@@ -183,9 +221,9 @@ TEST_CASE("CLI: start, pause y exit") {
 TEST_CASE("CLI + Hilo Motor: Escenario 1 completo y salida de gantt, stats y pcb") {
     TestShell shell;
     shell.run("set_sched RR 2");
-    shell.run("create P1 5 2");
-    shell.run("create P2 3 1");
-    shell.run("create P3 2 3");
+    shell.run("create P1 5 32 2");
+    shell.run("create P2 3 16 1");
+    shell.run("create P3 2 8 3");
     runEngineToCompletion(shell.kernel);
     CHECK_EQ(shell.run("gantt"),
              "DIAGRAMA DE GANTT (0 - 10 ticks):\n"
@@ -208,20 +246,22 @@ TEST_CASE("CLI + Hilo Motor: Escenario 1 completo y salida de gantt, stats y pcb
 TEST_CASE("CLI: help muestra un ejemplo de uso para cada comando con parámetros") {
     TestShell shell;
     const std::string help = shell.run("help");
-    const char* const examples[] = {"Ej.: create P1 5 2",
-                                    "Ej.: load workload_test.txt",
+    const char* const examples[] = {"Ej.: create P1 5 32 2",
+                                    "Ej.: load prueba_mem.txt",
                                     "Ej.: pcb 1",
+                                    "Ej.: pagetable 1",
                                     "Ej.: set_sched RR 2  o  set_sched SRTF",
+                                    "Ej.: set_repl LRU",
                                     "Ej.: set_aging 2",
                                     "Ej.: set_speed 500",
                                     "Ej.: block 1",
                                     "Ej.: unblock 1"};
     for (const char* example : examples) CHECK(contains(help, example));
 
-    // Solo los 8 comandos con parámetros llevan ejemplo; ps, start, gantt, etc. no lo necesitan.
+    // Solo los 10 comandos con parámetros llevan ejemplo; ps, mem, start, gantt, etc. no lo necesitan.
     std::size_t count = 0;
     for (std::size_t pos = help.find("Ej.: "); pos != std::string::npos; pos = help.find("Ej.: ", pos + 1)) ++count;
-    CHECK_EQ(count, static_cast<std::size_t>(8));
+    CHECK_EQ(count, static_cast<std::size_t>(10));
 }
 
 TEST_CASE("CLI: los ejemplos de help se pueden copiar tal cual (sin errores de sintaxis ni de tipo)") {
@@ -244,6 +284,6 @@ TEST_CASE("CLI: los ejemplos de help se pueden copiar tal cual (sin errores de s
             rest = rest.substr(sep + 5);
         }
     }
-    // Se ejecutan en orden: create P1 5 2 crea el PID 1 que usan pcb, block y unblock.
-    CHECK_EQ(executed, static_cast<std::size_t>(9));
+    // Se ejecutan en orden: create P1 5 32 2 crea el PID 1 que usan pcb, pagetable, block y unblock.
+    CHECK_EQ(executed, static_cast<std::size_t>(11));
 }

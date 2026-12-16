@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "gantt.hpp"
+#include "memory_manager.hpp"
 #include "pcb.hpp"
 
 namespace sim {
@@ -124,6 +125,56 @@ std::string formatAverage(double value);
  */
 std::string ellipsize(const std::string& text, double maxWidth,
                       const std::function<double(const std::string&)>& measure);
+
+// ---------------------------------------------------------------- memoria
+/// Tipo de una referencia a memoria, para elegir su color en la vista.
+enum class MemoryEventKind { Hit, Fault, Replacement };
+
+/// Textos con los que la vista de memoria muestra una referencia.
+struct MemoryEventText {
+    MemoryEventKind kind;  ///< Acierto, fallo con marco libre o reemplazo.
+    std::string tag;       ///< Etiqueta corta: "HIT", "FAULT", "REEMPLAZO LRU"...
+    std::string detail;    ///< Qué pasó con los marcos: "Sale la página 0 del marco 2 (cuota llena)".
+};
+
+/// Describe una referencia ya resuelta por la MMU.
+MemoryEventText describeMemoryEvent(const MemoryEvent& event);
+
+/// Marcos que ocupa `pid` en este instante.
+int residentFrames(const FrameTable& frames, int pid);
+
+/**
+ * @brief Marco que `pid` perdería en su próximo fallo de página.
+ *
+ * Solo hay respuesta cuando ese fallo obligaría a un reemplazo local: el
+ * proceso ya ocupa su conjunto residente completo, o la RAM no tiene marcos
+ * FREE y él tiene al menos una página cargada. Con FIFO es el marco cuya
+ * página se cargó antes y con LRU el de último uso más antiguo. Devuelve
+ * kNoFrame si el fallo se resolvería con un marco FREE, si el proceso no
+ * tiene páginas residentes (el reemplazo sería global) o si ya tiene en RAM
+ * sus `pageCount` páginas (no puede volver a fallar).
+ */
+int nextVictimFrame(const FrameTable& frames, const FrameTimesTable& times, int pid, ReplacementKind kind,
+                    int pageCount);
+
+/**
+ * @brief Intensidad (0..1) con la que se resalta el marco de la última referencia.
+ *
+ * La referencia del tick N ocurre al empezar el intervalo [N − 1, N): brilla
+ * al máximo en ese instante y se apaga a medida que el reloj visual llega a N.
+ */
+double eventGlow(double visualClock, long eventTick);
+
+/**
+ * @brief Primer elemento visible de una secuencia de `total` referencias.
+ *
+ * Caben `capacity` elementos. La ventana se desplaza para que el elemento
+ * `cursor` (la próxima referencia) quede a la vista, dejando contexto antes.
+ */
+std::size_t referenceWindowStart(std::size_t total, std::size_t cursor, std::size_t capacity);
+
+/// Porcentaje con un decimal y su signo: "37.5%".
+std::string formatPercent(double value);
 
 }  // namespace gui
 }  // namespace sim
