@@ -214,3 +214,7 @@ cmake -S . -B build-gui -DSIM_GUI=ON && cmake --build build-gui
 ```
 
 Para que la ventana se vea en Windows hace falta Windows 11 o Windows 10 actualizado.
+
+**Probado con la Fase II.** El 16 de diciembre se siguieron estos pasos en Linux Mint 22.3 con la versión de la Fase II, y la ventana abrió y la ventana abrió sin problemas. La vista de memoria se abre con la pestaña **Memoria** o con la tecla `M`; con `F` y `L` se cambia entre FIFO y LRU.
+
+![Vista de memoria de la interfaz gráfica en Linux Mint, con el Escenario 1 en pausa.](img/gui_memoria_prueba_instalacion.png){width=88%}
