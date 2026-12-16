@@ -94,6 +94,20 @@ Estas pruebas reproducen a mano los escenarios de validación del enunciado de l
 
 ![Final del Escenario 2: Gantt y `pagefaults` con los reemplazos LRU.](img/manual/esc2_final.png)
 
+## Escenario 3: memoria llena
+
+**Semilla:** `SIM_SEED=802`
+
+**Traza:** `workloads/memoria_llena.txt`, con cuatro procesos de 32 KB (4 páginas) y ráfaga 6 que llegan en t = 0. Entre los cuatro pueden pedir hasta 12 marcos (3 cada uno) y la RAM solo tiene 8.
+
+**Comandos:** `set_sched RR 2`, `load memoria_llena.txt`, `start`, y al terminar `gantt` y `pagefaults`.
+
+**Qué pasó.** La RAM se llenó por completo (los 8 marcos ocupados del 0 al 7) en el **Tick 11**, cuando `Proc_2` (PID 2) cargó su Página 3 en el Marco 7. En el siguiente ciclo (**Tick 12**), `Proc_2` pidió la Página 0 y falló con la RAM llena: en ese momento tenía **2 páginas** cargadas en memoria (la Página 2 en el Marco 2 y la Página 3 en el Marco 7, así que aún le quedaba 1 marco libre de su cuota de 3) y cedió su **Página 2** (ubicada en el Marco 2) por ser la primera que había cargado bajo FIFO. La etiqueta **«(RAM llena)»** indica que los 8 marcos físicos de la memoria principal están ocupados y el proceso debe expulsar una de sus propias páginas aunque no haya alcanzado su límite individual de 3 marcos; en cambio, **«(Cuota llena)»** (como ocurre en el Tick 24 con `Proc_4`) significa que el proceso ya tiene sus 3 marcos asignados y reemplaza una página suya por alcanzar su límite local.
+
+**Verificador independiente:** `VERIFICACIÓN CORRECTA (FIFO): 24 referencias, 10 hits, 14 faults, 4 reemplazos, 4 procesos`
+
+![Escenario 3: fallos marcados como «(RAM llena)» en `pagefaults`.](img/manual/esc3_ram_llena.png)
+
 ## Conclusión
 
 En ambos escenarios el simulador coincidió exactamente con los cálculos manuales y con los verificadores independientes. Con la semilla 802 el Escenario 1 no requirió reemplazos por el patrón de páginas generadas, mientras que el Escenario 2 mostró un reemplazo en el Tick 10 al completar la cuota residente de 3 marcos de `Job_Alpha`. Resulta muy claro cómo al terminar cada proceso se liberan todos sus marcos de memoria.
