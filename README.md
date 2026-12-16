@@ -36,7 +36,7 @@ Otros objetivos:
 
 ```bash
 make test       # 185 pruebas unitarias
-make e2e        # 12 escenarios contra el ejecutable real (incluye los del enunciado de las dos fases)
+make e2e        # 13 escenarios contra el ejecutable real (incluye los del enunciado de las dos fases)
 make tsan       # todo lo anterior bajo ThreadSanitizer (detecta condiciones de carrera)
 make gui        # ./simulador con la interfaz gráfica (bonus; requiere raylib, ver más abajo)
 make clean
@@ -199,7 +199,7 @@ Job_Gamma, 5, 1, 2, 32
 
 Los cinco campos son obligatorios: una traza de cuatro columnas de la Fase I se rechaza indicando el formato esperado. `TAM_KB` va de 1 a 1024.
 
-Los tiempos de llegada son **relativos al instante de la carga** (si se carga en t=0, coinciden con los del archivo). En `workloads/` hay cinco trazas: las de los enunciados de la Fase I (`workload_test.txt`) y de la Fase II (`prueba_mem.txt`), una carga mixta con un periodo ocioso, una que provoca inanición en SRTF (`inanicion_srtf.txt`, explicada más abajo) y un archivo con errores a propósito para demostrar la validación.
+Los tiempos de llegada son **relativos al instante de la carga** (si se carga en t=0, coinciden con los del archivo). En `workloads/` hay seis trazas: las de los enunciados de la Fase I (`workload_test.txt`) y de la Fase II (`prueba_mem.txt`), una carga mixta con un periodo ocioso, una que provoca inanición en SRTF (`inanicion_srtf.txt`, explicada más abajo) un archivo con errores a propósito para demostrar la validación y `memoria_llena.txt`, cuatro procesos que entre todos piden más marcos de los que tiene la RAM.
 
 ### Carga mixta: periodo ocioso y desempate por prioridad
 
@@ -432,6 +432,8 @@ Makefile, CMakeLists.txt, .github/workflows/ci.yml
 | Samantha Castro | Parser y validación · Comandos de la CLI · Pruebas de escenarios · Documentación · Aporte individual: escenario de carga mixta, ejemplos en `help` y cierre de la documentación (#31) |
 
 **Fase II** (issues #52 a #59, a cargo de Mario Sánchez): estructuras de la MMU (#52) · paginación bajo demanda con FIFO y LRU (#53) · la MMU en el tick del motor y `tam_kb` en `create` y `load` (#54) · comandos `mem`, `pagetable`, `pagefaults` y `set_repl` (#55) · escenarios y verificador independiente (#56) · vista de memoria de la interfaz gráfica (bonus, #57) · informe y README (#58) · entrega (#59).
+
+Aportes de la Fase II de los otros integrantes: **Samantha Castro** reprodujo a mano los escenarios del enunciado en su equipo, con capturas reales y el cálculo tick a tick, y aportó la traza `memoria_llena.txt` (#70 y #71; ver [pruebas manuales de la Fase II](docs/pruebas_manuales_fase2.md)). **Roberto Ferrer** probó la instalación de la interfaz gráfica con la Fase II en Linux Mint (Anexo B del informe, #68) y escribió el escenario automático del proceso bloqueado que conserva sus marcos de RAM (#69).
 
 ## Uso de Inteligencia Artificial
 

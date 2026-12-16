@@ -34,7 +34,7 @@ Estas pruebas reproducen a mano los escenarios de validación del enunciado de l
 | 5 | Proc_A | 1 | Hit (marco 1) | 0:0, 1:1 |
 | 6 | Proc_A | 0 | Hit (marco 0) | 0:0, 1:1 |
 | 7 | Proc_B | 0 | Hit (marco 3); Proc_B termina y libera marcos 2 y 3 | ninguna |
-| 8 | Proc_A | 2 | Fault (marco 2); Proc_A termina y libera marcos 0 y 1 | ninguna |
+| 8 | Proc_A | 2 | Fault (marco 2); Proc_A termina y libera marcos 0, 1 y 2 | ninguna |
 
 **Totales a mano:** 8 referencias, 3 hits, 5 faults y 0 reemplazos.
 
@@ -42,7 +42,7 @@ Estas pruebas reproducen a mano los escenarios de validación del enunciado de l
 
 **Verificador independiente:** `VERIFICACIÓN CORRECTA (FIFO): 8 referencias, 3 hits, 5 faults, 0 reemplazos, 2 procesos`
 
-![Final del Escenario 1: Gantt, `pagefaults` y los 8 marcos en FREE.](img/manual/esc1_final.png)
+![Final del Escenario 1: Gantt, `pagefaults` y los 8 marcos en FREE.](img/manual/esc1_final_mem.png)
 
 ## Escenario 2: carga por lotes, SRTF y LRU
 
@@ -86,13 +86,13 @@ Estas pruebas reproducen a mano los escenarios de validación del enunciado de l
 |:----:|---------|-----------------------------|:------------:|--------------------------|
 | 10 | Job_Alpha | Pág 0 (u=1), Pág 1 (u=8), Pág 2 (u=9) | Pág 0 | Pág 0 (también entró primero en el tick 1) |
 
-**Totales a mano:** 15 referencias, 5 hits, 10 faults y 1 reemplazos.
+**Totales a mano:** 15 referencias, 5 hits, 10 faults y 1 reemplazo.
 
 **Comparación con el simulador.** Cada línea de `pagefaults` coincide con la tabla tick a tick (15 referencias, 5 hits o 33.3%, 10 faults o 66.7% y 1 reemplazo en el Tick 10 sobre `Job_Alpha`). En este único reemplazo, tanto LRU como FIFO habrían sacado la Página 0 porque fue tanto la de uso más antiguo (tick 1) como la primera en cargarse para ese proceso.
 
 **Verificador independiente:** `VERIFICACIÓN CORRECTA (LRU): 15 referencias, 5 hits, 10 faults, 1 reemplazos, 3 procesos`
 
-![Final del Escenario 2: Gantt y `pagefaults` con los reemplazos LRU.](img/manual/esc2_final.png)
+![Final del Escenario 2: Gantt y `pagefaults` con los reemplazos LRU.](img/manual/esc2_final_3.png)
 
 ## Escenario 3: memoria llena
 
@@ -110,4 +110,4 @@ Estas pruebas reproducen a mano los escenarios de validación del enunciado de l
 
 ## Conclusión
 
-En ambos escenarios el simulador coincidió exactamente con los cálculos manuales y con los verificadores independientes. Con la semilla 802 el Escenario 1 no requirió reemplazos por el patrón de páginas generadas, mientras que el Escenario 2 mostró un reemplazo en el Tick 10 al completar la cuota residente de 3 marcos de `Job_Alpha`. Resulta muy claro cómo al terminar cada proceso se liberan todos sus marcos de memoria.
+En los Escenarios 1 y 2 el simulador coincidió exactamente con los cálculos manuales y con los verificadores independientes. Con la semilla 802 el Escenario 1 no requirió reemplazos por el patrón de páginas generadas, mientras que el Escenario 2 mostró un reemplazo en el Tick 10 al completar la cuota residente de 3 marcos de `Job_Alpha`. Resulta muy claro cómo al terminar cada proceso se liberan todos sus marcos de memoria.
