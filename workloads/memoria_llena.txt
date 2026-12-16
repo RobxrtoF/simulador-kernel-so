@@ -1,0 +1,5 @@
+# NOMBRE, BURST_TIME, PRIORIDAD, ARRIVAL_TIME, TAM_KB
+Proc_1, 6, 1, 0, 32
+Proc_2, 6, 2, 0, 32
+Proc_3, 6, 3, 0, 32
+Proc_4, 6, 4, 0, 32
