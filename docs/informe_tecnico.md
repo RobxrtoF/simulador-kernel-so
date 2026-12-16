@@ -299,7 +299,8 @@ Si la entrada estándar no es una terminal, la shell repite cada comando en la s
 | Verificación | Cómo se ejecuta | Resultado |
 |---------------------------------------------|------------------------------|--------------------|
 | 185 pruebas unitarias. Fase I: PCB, parser, RR —incluidos sus casos borde de quantum—, SRTF —incluidos los ejemplos de Silberschatz, p. 145, y Stallings, fig. 8.5—, envejecimiento, Gantt, métricas, Kernel con hilos, CLI y sus ejemplos de `help`, lotes, bloqueo, interfaz gráfica, entradas hostiles. Fase II: tabla de páginas, tabla de marcos, secuencias, FIFO, LRU, memoria llena, MMU dentro del tick, formato de `mem`, `pagetable` y `pagefaults`, comandos de memoria y vista de memoria | `make test` | 185/185 |
-| 12 escenarios contra el ejecutable real. Fase I: Escenarios 1 y 2, robustez de la CLI, bloqueo y cierre, carga mixta, inanición y envejecimiento, entradas extremas y Ctrl+C. Fase II: Escenario 1 (RR y FIFO), Escenario 2 (SRTF y LRU) y robustez con la RAM saturada | `make e2e` | 12/12 |
+| 13 escenarios contra el ejecutable real. Fase I: Escenarios 1 y 2, robustez de la CLI, bloqueo y cierre, carga mixta, inanición y envejecimiento, entradas extremas y Ctrl+C. Fase II: Escenario 1 (RR y FIFO), Escenario 2 (SRTF y LRU), robustez con la RAM saturada y un proceso bloqueado que conserva sus marcos de RAM (escenario 10, de Roberto Ferrer) | `make e2e` | 13/13 |
+| Pruebas manuales de la Fase II, de Samantha Castro: Escenarios 1 y 2 ejecutados en su equipo con la semilla 802 y calculados a mano tick a tick, y un tercer escenario con la RAM llena (`docs/pruebas_manuales_fase2.md`) | Sesión interactiva, cálculo a mano y `verificar_memoria.py` | Coinciden |
 | Condiciones de carrera | `make tsan` (ThreadSanitizer, unitarias + escenarios), en la integración continua | Sin reportes |
 | Fugas de memoria | Valgrind en Linux sobre el Escenario 2 de cada fase (en la Fase II, con cambio de algoritmo en caliente y un proceso de 1024 KB) | 0 bytes en uso al salir, 0 errores |
 | Portabilidad y advertencias | g++ 13 y clang++ con `-Wall -Wextra -Wpedantic -Wshadow`; Makefile y CMake; `make e2e` en Linux y en macOS (bash 3.2) | Sin advertencias |
@@ -389,6 +390,15 @@ El repositorio usa la rama `main` para la versión de entrega, la rama `dev` par
 | #58 | Informe técnico y README de la Fase II | `docs/informe-fase2` | #66 |
 | #59 | Entrega: integrar `dev` en `main` | — | — |
 
+**Aportes de Roberto Ferrer y Samantha Castro.** Después de la versión `v2.0-fase2` se abrieron cuatro issues más en el mismo hito. Cada integrante trabajó en su rama, con su cuenta, y abrió un pull request hacia `dev`:
+
+| Issue | Aporte | Responsable | PR |
+|:-----:|--------------------------------------------------------------|------------------|:---:|
+| #68 | Anexo B al día con la Fase II: instalación de la interfaz gráfica probada en Linux Mint, con su captura | Roberto Ferrer | #73 |
+| #69 | Escenario automático: un proceso bloqueado conserva sus marcos de RAM | Roberto Ferrer | #73 |
+| #70 | Prueba manual de los Escenarios 1 y 2, con capturas reales y cálculo a mano | Samantha Castro | #72 |
+| #71 | Traza `workloads/memoria_llena.txt` y su prueba manual | Samantha Castro | #72 |
+
 # 10. Referencias bibliográficas
 
 1. Silberschatz, A., Galvin, P. B. y Gagne, G. (2006). *Fundamentos de sistemas operativos* (7.ª ed.). McGraw-Hill. Capítulos 3 a 7 (gestión de procesos: procesos, hebras, planificación de la CPU, sincronización e interbloqueos); §5.3.2–5.3.3, pp. 145–146 (SRTF, prioridades, inanición y envejecimiento). Capítulos 8 y 9 (memoria principal y memoria virtual: paginación, paginación bajo demanda y sustitución de páginas FIFO y LRU).
@@ -441,10 +451,20 @@ Cada pull request ejecuta esta batería en GitHub Actions.
 
 *Qué hubo que corregir o decidir.* El enunciado se contradice sobre cuántas páginas registra `create` y no define qué pasa cuando la RAM se llena; las dos decisiones están explicadas en las secciones 6.6 y 6.7. Las primeras pruebas que escribió la herramienta suponían un comportamiento del lector de trazas que no era el real, y se corrigieron contra el programa. En la vista de memoria se solapaban dos etiquetas y se indicaba una «próxima víctima» en procesos que ya no podían fallar; se detectó al revisar las capturas. ThreadSanitizer no funciona en el equipo de desarrollo (macOS con Apple clang 15), así que la ausencia de condiciones de carrera de la Fase II se comprobó solo en la integración continua, en Linux.
 
+**Uso en los aportes de Roberto Ferrer y Samantha Castro a la Fase II** (issues #68 a #71). La misma herramienta, en la sesión de Mario Sánchez, propuso las cuatro tareas, creó los issues y preparó para cada integrante una guía paso a paso, el esqueleto del escenario 10 (la sesión de comandos y una comprobación de ejemplo) y las plantillas del documento de pruebas manuales.
+
+Lo que hizo cada integrante, en su equipo y con su cuenta:
+
+- **Samantha Castro** (PR #72): ejecutó los tres escenarios en macOS con la semilla 802, tomó las capturas, llenó las tablas del cálculo a mano a partir de la plantilla, redactó las observaciones y creó la traza `memoria_llena.txt`.
+- **Roberto Ferrer** (PR #73): compiló y probó la interfaz gráfica de la Fase II en Linux Mint, tomó la captura, escribió el párrafo «Probado con la Fase II» del Anexo B y completó el escenario 10 a partir del esqueleto y de la guía (la descripción y las comprobaciones).
+
+La herramienta revisó los dos pull requests: repitió la semilla 802 y comparó cada fila de las tablas de Samantha con el simulador, ejecutó el escenario de Roberto varias veces y comprobó que falla si se altera una comprobación. Las observaciones de esa revisión se publicaron en GitHub con la cuenta de Mario Sánchez. Dos correcciones las hizo la herramienta, también con la cuenta de Mario Sánchez: al traer `dev` a la rama de Roberto el informe había quedado con la versión de la Fase I y se restauró, y en el documento de Samantha se corrigieron los enlaces de tres capturas y un dato del Tick 8 del Escenario 1.
+
 **Validación y apropiación por parte del equipo** (completar antes de la entrega):
 
 - [ ] Cada integrante revisó el código de sus issues y puede explicarlo en la defensa individual.
 - [ ] Se reprodujeron manualmente los Escenarios 1 y 2 y se compararon con el cálculo a mano del Gantt y las métricas.
+- [x] Fase II: Samantha Castro reprodujo manualmente los Escenarios 1 y 2 y comparó el Gantt y cada referencia a memoria con su cálculo a mano (`docs/pruebas_manuales_fase2.md`).
 - [x] Se registraron aquí los prompts adicionales usados durante la revisión, si los hubo.
 - [x] Observaciones del equipo sobre los resultados aportados por la herramienta: el código generado compiló y pasó sus pruebas desde la primera versión, pero la revisión posterior contra el enunciado y en otra plataforma encontró detalles que esas pruebas no cubrían: `ps` usaba columnas de 8/16/14 caracteres y 65 guiones en lugar de 7/15/13 y 62 (corregido en el PR #38); `load workload_test.txt`, escrito tal cual como en el Escenario 2, fallaba porque la traza está en `workloads/` (PR #36); `make e2e` fallaba en macOS con bash 3.2 (PR #33); y la documentación afirmaba que el envejecimiento no altera el Gantt ni las métricas, cuando sí los altera (lo detectó la revisión de los PR y se corrigió en el #43). Conclusión: que las pruebas pasen no basta; hay que comparar cada salida con el enunciado y probar en más de una plataforma.
 
